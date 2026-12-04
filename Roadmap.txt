@@ -1,0 +1,69 @@
+ROADMAP Y PENDIENTES — TALLER ESCUCHADOR CHUSMI (VINOTECA SAKURA)
+==================================================================
+
+ESTADO ACTUAL (Hecho al 03/12/2026)
+-----------------------------------
+[x] Infraestructura base en Docker: MariaDB + EspoCRM + espocrm-daemon (docker-compose.yml).
+[x] Entidad CProduct en EspoCRM (name, ean13Code, salePrice, currentStock, minStock).
+[x] Layouts list.json y detail.json de CProduct versionados en espocrm/custom/.
+[x] Prueba de API REST desde Node.js (server/test-crm.js) con API Key en server/.env.
+[x] Esquema SQL de la BD local del middleware (sakura_middleware) en server/src/database/schema.sql.
+
+------------------------------------------------------------------
+PENDIENTES PARA MAÑANA (Cerrar Fase 0)
+------------------------------------------------------------------
+[ ] 1. Exponer puerto "3306:3306" en el servicio mariadb de docker-compose.yml y levantar con `docker compose up -d`.
+[ ] 2. Ejecutar server/src/database/schema.sql en el contenedor espocrm-mariadb (y verificar que se cree sakura_middleware con todas las tablas).
+[ ] 3. Instalar `mysql2` en server/ y crear server/src/database/db.js para probar conexión desde Node.js.
+[ ] 4. Definir en EspoCRM qué entidad nativa usar para Proveedores y Clientes Mayoristas (Account o Contact), darle permisos al API User y probar lectura por API REST.
+[ ] 5. Limpiar el layout List de CProduct si hace falta (sacar salePriceConverted si no se usa) y preparar datos iniciales (seeder de vinos/EAN-13/contactos).
+
+------------------------------------------------------------------
+FASE 1 — "Hola Mundo" del Escuchador (Baileys / WhatsApp)
+------------------------------------------------------------------
+[ ] Levantar Express + @whiskeysockets/baileys en server/src/index.js.
+    Nota: revisar módulo ESM vs CommonJS en server/package.json (Baileys v7 suele usar ESM) y sumar qrcode / qrcode-terminal.
+[ ] Generar QR de vinculación, escanear con WhatsApp de prueba y persistir sesión.
+[ ] Escuchar mensajes entrantes e imprimirlos en consola filtrando por whitelist de prueba.
+
+------------------------------------------------------------------
+FASE 2 — MVP Módulo Escuchador (Front + Back conectados)
+------------------------------------------------------------------
+[ ] Definir contrato JSON de endpoints entre server/ y client/.
+[ ] UI de conexión WhatsApp: switch Activo/Inactivo, QR en vivo y guía de conexión.
+[ ] ABM de Whitelist (ContactoCache sincronizado con EspoCRM).
+[ ] Parser de lenguaje informal + AliasProducto + umbral de certeza.
+[ ] Bandeja de Conciliación (estado REVISION_MANUAL para mensajes ambiguos).
+[ ] Panel de Pedidos en Tránsito (PENDIENTE_RECEPCION -> botón Confirmar Recepción -> RECIBIDO e impacto de stock en EspoCRM).
+[ ] Historial de pedidos con cancelación/ajuste y reversión de stock en EspoCRM.
+
+------------------------------------------------------------------
+FASE 3 — Módulo de Caja (POS)
+------------------------------------------------------------------
+[ ] Apertura y cierre de turno (TurnoCaja + arqueo teórico vs real).
+[ ] Pantalla de venta rápida (máx. 3 interacciones para cobrar, RNF-04).
+[ ] Lectura por pistola EAN-13 (< 1s usando ProductoCache) + búsqueda predictiva.
+[ ] Carrito (unidades, bonificaciones, quitar ítems) y medios de cobro (incluyendo COMBINADO).
+[ ] Descuento de stock en EspoCRM al confirmar venta + anulación restituyendo stock + comprobante.
+
+------------------------------------------------------------------
+FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
+------------------------------------------------------------------
+[ ] Cola de reintentos offline (ColaSincronizacion) cuando EspoCRM esté caído + backup manual descargable.
+[ ] Reportes (auditoría de mensajes, alias, errores, métricas de proveedores, historial) exportables a .xls/.csv con logo.
+[ ] Módulo Ayuda/Documentación (mensajes ignorados/interceptados con redirección al mensaje origen y alertas de conexión).
+[ ] Control de acceso con SSO Google (OAuth 2.0 / OpenID Connect).
+
+------------------------------------------------------------------
+FASE 5 — Pruebas reales y Despliegue final
+------------------------------------------------------------------
+[ ] Pruebas con capturas/chats reales de Vinoteca Sakura para ajustar alias y parser.
+[ ] Integrar server/ y client/ en docker-compose.yml (despliegue completo < 2 minutos).
+[ ] Seeders completos y README.md con guía paso a paso y variables de entorno.
+
+------------------------------------------------------------------
+NOTAS PARA EL EQUIPO (al hacer git pull)
+------------------------------------------------------------------
+- Si ya tenías los contenedores creados de antes, después de `git pull` y `docker compose up -d` correr una vez:
+  docker exec espocrm bin/command rebuild
+- Crear server/.env local (ignorado en Git) con ESPOCRM_URL y ESPOCRM_API_KEY.
