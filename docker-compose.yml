@@ -9,6 +9,8 @@ services:
       MARIADB_PASSWORD: espocrmpassword
     volumes:
       - mariadb_data:/var/lib/mysql
+    ports:
+      - "3306:3306"
     restart: always
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
