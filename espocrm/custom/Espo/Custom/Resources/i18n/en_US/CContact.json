@@ -1,0 +1,17 @@
+{
+    "fields": {
+        "phoneWA": "Telefono WA",
+        "inWhitelist": "En Whitelist",
+        "type": "Tipo"
+    },
+    "links": [],
+    "labels": {
+        "Create CContact": "Create Contacto"
+    },
+    "options": {
+        "type": {
+            "PROVEEDOR": "PROVEEDOR",
+            "CLIENTE": "CLIENTE"
+        }
+    }
+}

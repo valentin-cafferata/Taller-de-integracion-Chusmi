@@ -1,0 +1,24 @@
+[
+    {
+        "rows": [
+            [
+                {
+                    "name": "name"
+                },
+                {
+                    "name": "inWhitelist"
+                }
+            ],
+            [
+                {
+                    "name": "phoneWA"
+                },
+                {
+                    "name": "type"
+                }
+            ]
+        ],
+        "style": "default",
+        "label": "Overview"
+    }
+]
