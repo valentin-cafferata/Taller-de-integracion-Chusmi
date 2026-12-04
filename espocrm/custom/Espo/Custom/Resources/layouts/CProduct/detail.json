@@ -1,0 +1,30 @@
+[
+    {
+        "rows": [
+            [
+                {
+                    "name": "name"
+                },
+                {
+                    "name": "ean13Code"
+                }
+            ],
+            [
+                {
+                    "name": "salePrice"
+                },
+                {
+                    "name": "minStock"
+                }
+            ],
+            [
+                {
+                    "name": "currentStock"
+                },
+                false
+            ]
+        ],
+        "style": "default",
+        "label": "Overview"
+    }
+]
