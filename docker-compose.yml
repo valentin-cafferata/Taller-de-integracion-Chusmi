@@ -31,8 +31,8 @@ services:
       ESPOCRM_SITE_URL: "http://localhost:8080"
     volumes:
       - espocrm_data:/var/www/html/data
-      - espocrm_custom:/var/www/html/custom
-      - espocrm_custom_client:/var/www/html/client/custom
+      - ./espocrm/custom:/var/www/html/custom
+      - ./espocrm/client-custom:/var/www/html/client/custom
     restart: always
     depends_on:
       mariadb:
@@ -45,8 +45,8 @@ services:
     container_name: espocrm-daemon
     volumes:
       - espocrm_data:/var/www/html/data
-      - espocrm_custom:/var/www/html/custom
-      - espocrm_custom_client:/var/www/html/client/custom
+      - ./espocrm/custom:/var/www/html/custom
+      - ./espocrm/client-custom:/var/www/html/client/custom
     restart: always
     depends_on:
       - espocrm
@@ -55,5 +55,3 @@ services:
 volumes:
   mariadb_data:
   espocrm_data:
-  espocrm_custom:
-  espocrm_custom_client:

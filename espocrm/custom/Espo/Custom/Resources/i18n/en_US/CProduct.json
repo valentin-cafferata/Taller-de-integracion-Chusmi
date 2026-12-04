@@ -1,0 +1,14 @@
+{
+    "fields": {
+        "salePrice": "SalePrice",
+        "salePriceCurrency": "SalePrice (Currency)",
+        "salePriceConverted": "SalePrice (Converted)",
+        "currentStock": "Stock actual",
+        "minStock": "Stock mínimo",
+        "ean13Code": "Código EAN-13"
+    },
+    "links": [],
+    "labels": {
+        "Create CProduct": "Create Producto"
+    }
+}

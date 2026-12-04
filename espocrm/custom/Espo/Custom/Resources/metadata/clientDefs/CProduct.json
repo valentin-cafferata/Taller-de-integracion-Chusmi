@@ -1,0 +1,9 @@
+{
+    "controller": "controllers/record",
+    "boolFilterList": [
+        "onlyMy"
+    ],
+    "color": "#cf6dbf",
+    "iconClass": "fas fa-wine-bottle",
+    "kanbanViewMode": false
+}

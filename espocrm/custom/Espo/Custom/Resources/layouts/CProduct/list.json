@@ -1,0 +1,26 @@
+[
+    {
+        "name": "name",
+        "link": true
+    },
+    {
+        "name": "minStock",
+        "width": 16
+    },
+    {
+        "name": "salePriceConverted",
+        "width": 16
+    },
+    {
+        "name": "salePrice",
+        "width": 16
+    },
+    {
+        "name": "currentStock",
+        "width": 16
+    },
+    {
+        "name": "ean13Code",
+        "width": 16
+    }
+]

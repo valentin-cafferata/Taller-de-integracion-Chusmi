@@ -1,0 +1,8 @@
+{
+    "scopeNames": {
+        "CProduct": "Producto"
+    },
+    "scopeNamesPlural": {
+        "CProduct": "Productos"
+    }
+}
