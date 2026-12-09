@@ -1,10 +1,10 @@
-const { pool } = require("../database/db");
-const { fetchAllEspoRecords } = require("./espocrmClient");
+import { pool } from "../database/db.js";
+import { fetchAllEspoRecords } from "./espocrmClient.js";
 
 /**
  * Normaliza un código EAN-13/SKU quitando espacios extremos (máx. 100 caracteres).
  */
-function normalizeEan13(rawCode) {
+export function normalizeEan13(rawCode) {
   if (rawCode === null || rawCode === undefined) return "";
   return String(rawCode).trim().slice(0, 100);
 }
@@ -23,8 +23,9 @@ function parseNonNegativeInt(value) {
 
 /**
  * Obtiene todos los registros activos de `CProduct` desde la API REST de EspoCRM.
+ * Devuelve `{ records, total }` (ver `fetchAllEspoRecords`).
  */
-async function fetchEspoProducts(options = {}) {
+export async function fetchEspoProducts(options = {}) {
   return fetchAllEspoRecords("CProduct", options);
 }
 
@@ -58,7 +59,7 @@ function mapEspoProduct(raw) {
  * @param {Array<object>} espoProducts Lista cruda de `CProduct` desde EspoCRM.
  * @param {{ deactivateMissing?: boolean }} options Si es true, marca `activo = FALSE` los ausentes.
  */
-async function upsertProductsCache(espoProducts, { deactivateMissing = true } = {}) {
+export async function upsertProductsCache(espoProducts, { deactivateMissing = true } = {}) {
   const validProducts = [];
   const skipped = [];
   const seenEan13 = new Set();
@@ -168,22 +169,15 @@ async function upsertProductsCache(espoProducts, { deactivateMissing = true } = 
 /**
  * Sincroniza todos los `CProduct` desde EspoCRM hacia `ProductoCache` (upsert completo).
  */
-async function syncProductsFromEspo(options = {}) {
-  const products = await fetchEspoProducts(options);
-  return upsertProductsCache(products, options);
+export async function syncProductsFromEspo(options = {}) {
+  const { deactivateMissing = true, ...fetchOptions } = options;
+  const { records } = await fetchEspoProducts(fetchOptions);
+  return upsertProductsCache(records, { deactivateMissing });
 }
 
 /**
  * Hace upsert de un único producto recibido.
  */
-async function upsertSingleProduct(rawProduct) {
+export async function upsertSingleProduct(rawProduct) {
   return upsertProductsCache([rawProduct], { deactivateMissing: false });
 }
-
-module.exports = {
-  normalizeEan13,
-  fetchEspoProducts,
-  upsertProductsCache,
-  syncProductsFromEspo,
-  upsertSingleProduct,
-};

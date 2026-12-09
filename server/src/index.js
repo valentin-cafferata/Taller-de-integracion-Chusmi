@@ -1,0 +1,101 @@
+import { pathToFileURL } from "node:url";
+import express from "express";
+import cors from "cors";
+
+import { env } from "./config/env.js";
+import { pool, testConnection } from "./database/db.js";
+import { syncContactsFromEspo } from "./services/contactSyncService.js";
+import { syncProductsFromEspo } from "./services/productSyncService.js";
+import healthRoutes from "./routes/healthRoutes.js";
+import contactsRoutes from "./routes/contactsRoutes.js";
+import productsRoutes from "./routes/productsRoutes.js";
+
+const PORT = env.port;
+
+export function createApp() {
+  const app = express();
+
+  app.use(cors());
+  app.use(express.json());
+
+  app.use("/api/health", healthRoutes);
+  app.use("/api/contacts", contactsRoutes);
+  app.use("/api/products", productsRoutes);
+
+  app.use((req, res) => {
+    res.status(404).json({ ok: false, error: "Ruta no encontrada." });
+  });
+
+  app.use((err, req, res, next) => {
+    if (err?.type === "entity.parse.failed") {
+      return res.status(400).json({ ok: false, error: "JSON inválido en el cuerpo de la petición." });
+    }
+    console.error("[Express Error]", err);
+    return res.status(500).json({ ok: false, error: "Error interno del servidor." });
+  });
+
+  return app;
+}
+
+async function runInitialSync() {
+  const [contactsResult, productsResult] = await Promise.allSettled([
+    syncContactsFromEspo(),
+    syncProductsFromEspo(),
+  ]);
+
+  if (contactsResult.status === "fulfilled") {
+    console.log(
+      `[Sync] Contactos sincronizados: ${contactsResult.value.synced} (omitidos: ${contactsResult.value.skipped.length})`
+    );
+  } else {
+    console.warn("[Sync] No se pudieron sincronizar contactos desde EspoCRM:", contactsResult.reason?.message);
+  }
+
+  if (productsResult.status === "fulfilled") {
+    console.log(
+      `[Sync] Productos sincronizados: ${productsResult.value.synced} (omitidos: ${productsResult.value.skipped.length})`
+    );
+  } else {
+    console.warn("[Sync] No se pudieron sincronizar productos desde EspoCRM:", productsResult.reason?.message);
+  }
+}
+
+export async function startServer() {
+  await testConnection();
+  console.log("[DB] Conexión a MariaDB (sakura_middleware) OK.");
+
+  const app = createApp();
+  const server = app.listen(PORT, () => {
+    console.log(`[Server] Middleware escuchando en http://localhost:${PORT}`);
+  });
+
+  // La sincronización inicial corre en segundo plano para no bloquear el arranque
+  // si EspoCRM tarda o no responde (requisito de resiliencia).
+  console.log("[Sync] Sincronización inicial en segundo plano...");
+  runInitialSync().catch((err) => {
+    console.warn("[Sync] Error inesperado en la sincronización inicial:", err?.message);
+  });
+
+  const shutdown = async (signal) => {
+    console.log(`[Server] Recibido ${signal}, cerrando servidor...`);
+    server.close(async () => {
+      await pool.end().catch(() => {});
+      process.exit(0);
+    });
+  };
+
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+  return server;
+}
+
+const isMainModule =
+  Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isMainModule) {
+  startServer().catch((err) => {
+    console.error("[Server] Error fatal al iniciar:", err);
+    process.exit(1);
+  });
+}

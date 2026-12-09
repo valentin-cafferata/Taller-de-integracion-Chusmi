@@ -1,9 +1,8 @@
-const path = require("path");
-require("dotenv").config({ path: path.join(__dirname, ".env") });
+import { env } from "./src/config/env.js";
 
-const BASE_URL = process.env.ESPOCRM_URL;
+const BASE_URL = env.espocrm.baseUrl;
 const HEADERS = {
-  "X-Api-Key": process.env.ESPOCRM_API_KEY,
+  "X-Api-Key": env.espocrm.apiKey,
   "Content-Type": "application/json",
 };
 

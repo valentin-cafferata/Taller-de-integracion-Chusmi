@@ -1,25 +1,32 @@
-const { pool } = require("../database/db");
-const { fetchAllEspoRecords } = require("./espocrmClient");
+import { pool } from "../database/db.js";
+import { fetchAllEspoRecords } from "./espocrmClient.js";
 
 const VALID_CONTACT_TYPES = new Set(["PROVEEDOR", "CLIENTE"]);
 
 /**
- * Normaliza un número de WhatsApp dejando solo dígitos (máx. 32 caracteres).
+ * Normaliza un número de WhatsApp dejando solo dígitos.
+ * Devuelve "" si no contiene dígitos o si supera los 32 caracteres, en lugar de
+ * truncarlo: un truncado silencioso podría generar colisiones de teléfono.
  */
-function normalizePhoneWA(rawPhone) {
-  if (!rawPhone) return "";
-  return String(rawPhone).replace(/\D+/g, "").slice(0, 32);
+export function normalizePhoneWA(rawPhone) {
+  if (rawPhone === null || rawPhone === undefined) return "";
+  const digits = String(rawPhone).replace(/\D+/g, "");
+  if (digits === "" || digits.length > 32) return "";
+  return digits;
 }
 
 /**
  * Obtiene todos los registros activos de `CContact` desde la API REST de EspoCRM.
+ * Devuelve `{ records, total }` (ver `fetchAllEspoRecords`).
  */
-async function fetchEspoContacts(options = {}) {
+export async function fetchEspoContacts(options = {}) {
   return fetchAllEspoRecords("CContact", options);
 }
 
 /**
  * Convierte y valida un objeto `CContact` de EspoCRM al formato de `ContactoCache`.
+ * Devuelve `{ contact, reason }`: `contact` es null cuando el registro no es
+ * válido y `reason` explica el motivo del descarte.
  */
 function mapEspoContact(raw) {
   const id = String(raw?.id ?? "").trim();
@@ -27,16 +34,28 @@ function mapEspoContact(raw) {
   const name = String(raw?.name ?? "").trim().slice(0, 150);
   const type = VALID_CONTACT_TYPES.has(raw?.type) ? raw.type : null;
 
-  if (!id || !phone || !name || !type) {
-    return null;
+  if (!id) {
+    return { contact: null, reason: "id_invalido" };
+  }
+  if (!phone) {
+    return { contact: null, reason: "telefono_wa_invalido" };
+  }
+  if (!name) {
+    return { contact: null, reason: "nombre_invalido" };
+  }
+  if (!type) {
+    return { contact: null, reason: "tipo_invalido" };
   }
 
   return {
-    id_contacto: id,
-    nombre: name,
-    telefono_wa: phone,
-    tipo: type,
-    en_whitelist: Boolean(raw.inWhitelist),
+    contact: {
+      id_contacto: id,
+      nombre: name,
+      telefono_wa: phone,
+      tipo: type,
+      en_whitelist: Boolean(raw.inWhitelist),
+    },
+    reason: null,
   };
 }
 
@@ -48,15 +67,15 @@ function mapEspoContact(raw) {
  * @param {Array<object>} espoContacts Lista cruda de `CContact` desde EspoCRM.
  * @param {{ deactivateMissing?: boolean }} options Si es true, marca `activo = FALSE` los ausentes.
  */
-async function upsertContactsCache(espoContacts, { deactivateMissing = true } = {}) {
+export async function upsertContactsCache(espoContacts, { deactivateMissing = true } = {}) {
   const validContacts = [];
   const skipped = [];
   const seenPhones = new Set();
 
   for (const raw of espoContacts) {
-    const mapped = mapEspoContact(raw);
+    const { contact: mapped, reason } = mapEspoContact(raw);
     if (!mapped) {
-      skipped.push({ id: raw?.id ?? null, reason: "campos_incompletos_o_invalidos" });
+      skipped.push({ id: raw?.id ?? null, reason });
       continue;
     }
     if (seenPhones.has(mapped.telefono_wa)) {
@@ -156,22 +175,15 @@ async function upsertContactsCache(espoContacts, { deactivateMissing = true } = 
 /**
  * Sincroniza todos los `CContact` desde EspoCRM hacia `ContactoCache` (upsert completo).
  */
-async function syncContactsFromEspo(options = {}) {
-  const contacts = await fetchEspoContacts(options);
-  return upsertContactsCache(contacts, options);
+export async function syncContactsFromEspo(options = {}) {
+  const { deactivateMissing = true, ...fetchOptions } = options;
+  const { records } = await fetchEspoContacts(fetchOptions);
+  return upsertContactsCache(records, { deactivateMissing });
 }
 
 /**
  * Hace upsert de un único contacto recibido (por ejemplo tras crear/editar desde la UI o webhook).
  */
-async function upsertSingleContact(rawContact) {
+export async function upsertSingleContact(rawContact) {
   return upsertContactsCache([rawContact], { deactivateMissing: false });
 }
-
-module.exports = {
-  normalizePhoneWA,
-  fetchEspoContacts,
-  upsertContactsCache,
-  syncContactsFromEspo,
-  upsertSingleContact,
-};
