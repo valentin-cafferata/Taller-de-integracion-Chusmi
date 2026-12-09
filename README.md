@@ -1,0 +1,172 @@
+# Taller Escuchador Chusmi — Vinoteca Sakura
+
+Middleware que conecta **WhatsApp** (Baileys) con **EspoCRM** y una **caja local (POS)** para la Vinoteca Sakura.
+
+El objetivo es que los pedidos que llegan por WhatsApp se interpreten, se validen y se conviertan en pedidos/ventas sin cargar todo a mano, manteniendo la caja rápida y funcionando aunque el CRM o WhatsApp se caigan.
+
+---
+
+## Stack
+
+| Capa | Tecnología |
+|---|---|
+| CRM | EspoCRM + MariaDB (Docker) |
+| Backend | Node.js + Express + `@whiskeysockets/baileys` (ESM, Node >= 20) |
+| Frontend | React 19 + Vite 8 + Tailwind CSS v4 |
+| BD local | MariaDB, base `sakura_middleware` |
+
+---
+
+## Estructura del repositorio
+
+```
+.
+├── docker-compose.yml        # MariaDB + EspoCRM + espocrm-daemon
+├── espocrm/custom/           # Entidades, layouts, hooks e i18n de EspoCRM
+├── server/                   # Backend / middleware (Express + Baileys)
+│   └── src/
+│       ├── config/env.js     # Carga y centraliza variables de entorno
+│       ├── database/         # Pool MySQL, schema.sql
+│       ├── services/         # Cliente EspoCRM y sincronización
+│       ├── controllers/      # Lógica de endpoints
+│       ├── routes/           # Rutas Express
+│       └── index.js          # Arranque del server
+├── client/                   # Frontend React + Vite + Tailwind
+├── docs/                     # Especificación funcional (PDF)
+├── AGENTS.md                 # Decisiones de arquitectura
+└── Roadmap.txt               # Estado y pendientes por fase
+```
+
+Para el detalle de **dónde vive cada entidad** y las reglas de integración, ver `AGENTS.md`. Para el estado y los próximos pasos, ver `Roadmap.txt`.
+
+---
+
+## Requisitos
+
+- Docker Desktop
+- Node.js >= 20
+- Git
+
+---
+
+## Puesta en marcha
+
+### 1. Infraestructura (MariaDB + EspoCRM)
+
+```bash
+docker compose up -d
+```
+
+- EspoCRM: http://localhost:8080 (admin / `adminpassword` por defecto de desarrollo)
+- MariaDB: `localhost:3306` (root / `rootpassword`)
+
+Si es la primera vez o hubo cambios en el metadata de EspoCRM:
+
+```bash
+docker exec espocrm bin/command rebuild
+```
+
+### 2. Base de datos local
+
+El esquema es idempotente (`CREATE TABLE IF NOT EXISTS`). Para crearlo/actualizarlo:
+
+```bash
+docker exec -i espocrm-mariadb mariadb -uroot -prootpassword < server/src/database/schema.sql
+```
+
+Crea la base `sakura_middleware` con: `ProductoCache`, `ContactoCache`, `AliasProducto`, `Pedido`, `DetallePedido`, `LogMensaje`, `TurnoCaja`, `VentaPOS`, `DetalleVenta` y `ColaSincronizacion`.
+
+### 3. Backend
+
+```bash
+cd server
+npm ci
+cp .env.example .env   # completar ESPOCRM_API_KEY
+npm start              # o: npm run dev
+```
+
+El server queda en http://localhost:3001. Al arrancar verifica la conexión a MariaDB y sincroniza contactos/productos en segundo plano.
+
+### 4. Frontend
+
+```bash
+cd client
+npm ci
+npm run dev
+```
+
+Vite levanta la UI en http://localhost:5173.
+
+---
+
+## Variables de entorno
+
+### Backend (`server/.env`, ignorado por Git)
+
+| Variable | Default | Descripción |
+|---|---|---|
+| `ESPOCRM_URL` | — | URL base de la API, ej. `http://localhost:8080/api/v1` |
+| `ESPOCRM_API_KEY` | — | API key del usuario `sakura-middleware` |
+| `ESPOCRM_TIMEOUT_MS` | `15000` | Timeout de las llamadas a EspoCRM |
+| `DB_HOST` | `127.0.0.1` | Host de MariaDB |
+| `DB_PORT` | `3306` | Puerto de MariaDB |
+| `DB_USER` | `espocrm` | Usuario de BD |
+| `DB_PASSWORD` | `espocrmpassword` | Password de BD |
+| `DB_NAME` | `sakura_middleware` | Base de datos del middleware |
+| `PORT` | `3001` | Puerto del backend |
+
+### Frontend (`client/.env`)
+
+| Variable | Default | Descripción |
+|---|---|---|
+| `VITE_ESPOCRM_URL` | `http://localhost:8080` | Link al CRM desde la UI |
+| `VITE_CAJA_POS_URL` | `http://localhost:5174` | Link a la caja POS |
+
+---
+
+## API del backend
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/health` | Estado de MariaDB y EspoCRM |
+| `GET` | `/api/contacts` | Lista contactos desde `ContactoCache` (`?q=`, `?tipo=`, `?whitelist=`, `?includeInactive=true`) |
+| `POST` | `/api/contacts/sync` | Fuerza la sincronización `CContact` -> `ContactoCache` |
+| `PATCH` | `/api/contacts/:id/whitelist` | Activa/desactiva `inWhitelist` en EspoCRM y en la caché |
+| `GET` | `/api/products` | Lista productos desde `ProductoCache` (`?q=`, `?includeInactive=true`) |
+| `GET` | `/api/products/ean/:code` | Búsqueda rápida por EAN-13 (para la Caja) |
+| `POST` | `/api/products/sync` | Fuerza la sincronización `CProduct` -> `ProductoCache` |
+
+> Los endpoints todavía no tienen autenticación. No exponer el backend fuera de `localhost`.
+
+---
+
+## Entidades del CRM
+
+- **CProduct** (`name`, `ean13Code`, `salePrice`, `currentStock`, `minStock`)
+- **CContact** (`name`, `phoneWA`, `inWhitelist`, `type` = `PROVEEDOR` | `CLIENTE`)
+
+`CContact.phoneWA` se normaliza y se valida como único mediante el hook `UniquePhoneWA`.
+
+---
+
+## Ramas
+
+| Rama | Uso |
+|---|---|
+| `main` | Estructura inicial |
+| `desarrollo` | Integración de todas las features |
+| `valen` | Rama de trabajo de Valentín |
+| `lucas` | Rama de trabajo de Lucas (frontend) |
+
+Flujo recomendado: trabajar en `valen`/`lucas`, integrar en `desarrollo`. No pushear a la rama personal de otro sin acordarlo.
+
+---
+
+## Estado actual
+
+- **Fase 0 (infraestructura y CRM):** completa.
+- **Backend:** Express + MariaDB + sincronización con EspoCRM funcionando.
+- **Frontend:** UI de Fase 2 con datos mock (falta conectar a la API).
+- **Próximo:** Fase 1, integración de Baileys/WhatsApp (QR, sesión y escucha de mensajes).
+
+Detalle completo en `Roadmap.txt`.
