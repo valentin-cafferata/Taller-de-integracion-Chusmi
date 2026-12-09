@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+dist
+**/dist
+build
+**/build
+package-lock.json
+espocrm/custom
+espocrm/client-custom
+docker-compose.yml
+AGENTS.md
+**/README.md
