@@ -1,40 +1,76 @@
 ROADMAP Y PENDIENTES — TALLER ESCUCHADOR CHUSMI (VINOTECA SAKURA)
 ==================================================================
 
-ESTADO ACTUAL (Hecho al 03/12/2026)
------------------------------------
-[x] Infraestructura base en Docker: MariaDB + EspoCRM + espocrm-daemon (docker-compose.yml).
-[x] Entidad CProduct en EspoCRM (name, ean13Code, salePrice, currentStock, minStock).
-[x] Layouts list.json y detail.json de CProduct versionados en espocrm/custom/.
-[x] Prueba de API REST desde Node.js (server/test-crm.js) con API Key en server/.env.
-[x] Esquema SQL de la BD local del middleware (sakura_middleware) en server/src/database/schema.sql.
+ESTADO ACTUAL (actualizado al 09/12/2026)
+------------------------------------------
+INFRAESTRUCTURA
+[x] docker-compose con MariaDB (puerto 3306 expuesto), EspoCRM (8080) y espocrm-daemon.
+[x] Base local `sakura_middleware` creada con las 10 tablas de `server/src/database/schema.sql`.
+[x] Usuario de BD `espocrm` con permisos sobre `espocrm` y `sakura_middleware`.
+
+ESPOCRM
+[x] Entidad CProduct (name, ean13Code, salePrice, currentStock, minStock) + layouts list/detail.
+[x] Entidad CContact (name, phoneWA, inWhitelist, type PROVEEDOR/CLIENTE) + layouts + permisos API.
+[x] Hook BeforeSave `UniquePhoneWA`: normaliza phoneWA a dígitos y rechaza duplicados (409) e inválidos (400).
+[ ] Limpiar `salePriceConverted` del layout List de CProduct si no se usa.
+
+BACKEND (server/)
+[x] Migrado a ESM ("type": "module") y Node >= 20. Config centralizada en `src/config/env.js`.
+[x] Express + CORS + manejo de errores. Arranque NO bloqueante: el server escucha antes del sync inicial.
+[x] Conexión a MariaDB con mysql2 (pool) y health check de DB + EspoCRM.
+[x] Cliente EspoCRM con timeout configurable (`ESPOCRM_TIMEOUT_MS`).
+[x] Sincronización CProduct -> ProductoCache y CContact -> ContactoCache.
+    - Paginación por cursor (keyset) sobre `id`: estable ante altas/bajas durante el sync.
+    - Upsert transaccional, resolución de colisiones de EAN-13/teléfono y desactivación de ausentes.
+[x] Endpoints: /api/health, /api/contacts, /api/products.
+[x] Scripts `npm start` y `npm run dev`.
+
+FRONTEND (client/)
+[x] React 19 + Vite 8 + Tailwind CSS v4 (plugin @tailwindcss/vite).
+[x] UI de Fase 2 con datos mock: Sidebar, WhatsApp, Whitelist y placeholders de Conciliación/Pedidos.
+[x] Validación de teléfono/tipo con `libphonenumber-js` (solo móviles, formato internacional).
+[ ] Conectar la UI a los endpoints reales del backend (hoy usa `src/data/mockData.js`).
 
 ------------------------------------------------------------------
-PENDIENTES PARA MAÑANA (Cerrar Fase 0)
+PRÓXIMA SESIÓN (10/12/2026) — FASE 1: BAILEYS / WHATSAPP
 ------------------------------------------------------------------
-[ ] 1. Exponer puerto "3306:3306" en el servicio mariadb de docker-compose.yml y levantar con `docker compose up -d`.
-[ ] 2. Ejecutar server/src/database/schema.sql en el contenedor espocrm-mariadb (y verificar que se cree sakura_middleware con todas las tablas).
-[ ] 3. Instalar `mysql2` en server/ y crear server/src/database/db.js para probar conexión desde Node.js.
-[ ] 4. Definir en EspoCRM qué entidad nativa usar para Proveedores y Clientes Mayoristas (Account o Contact), darle permisos al API User y probar lectura por API REST.
-[ ] 5. Limpiar el layout List de CProduct si hace falta (sacar salePriceConverted si no se usa) y preparar datos iniciales (seeder de vinos/EAN-13/contactos).
+[ ] 0. Integrar el fix de Lucas del `min-w-[640px]` cuando lo suba (mergear en desarrollo y valen).
+[ ] 0.1 Sincronizar `lucas` con el commit de documentación (hoy se dejó sin tocar a propósito).
+[ ] 0.2 Antes de correr Baileys, agregar a `.gitignore` la carpeta de sesión (ej. `server/auth/`).
+[ ] 1. Crear módulo de WhatsApp (ej. `server/src/services/whatsappService.js`) e importarlo desde `index.js`.
+    - Import ESM: `import makeWASocket, { useMultiFileAuthState, DisconnectReason } from '@whiskeysockets/baileys'`.
+    - Persistir sesión con `useMultiFileAuthState`.
+[ ] 2. Sumar `qrcode-terminal` (o `qrcode`) y mostrar el QR en consola para vincular el número de prueba.
+[ ] 3. Reconectar ante cierres usando `DisconnectReason` y exponer el estado de conexión.
+[ ] 4. Escuchar `messages.upsert`, ignorar mensajes propios/grupos/estados y filtrar por whitelist
+    (`ContactoCache.en_whitelist`).
+[ ] 5. Registrar en `LogMensaje` los mensajes procesados/ignorados para auditoría.
+[ ] 6. Endpoints mínimos de Fase 1: estado de conexión y QR (para la UI).
 
 ------------------------------------------------------------------
-FASE 1 — "Hola Mundo" del Escuchador (Baileys / WhatsApp)
+COSAS QUE NO NOS PODEMOS OLVIDAR
 ------------------------------------------------------------------
-[ ] Levantar Express + @whiskeysockets/baileys en server/src/index.js.
-    Nota: revisar módulo ESM vs CommonJS en server/package.json (Baileys v7 suele usar ESM) y sumar qrcode / qrcode-terminal.
-[ ] Generar QR de vinculación, escanear con WhatsApp de prueba y persistir sesión.
-[ ] Escuchar mensajes entrantes e imprimirlos en consola filtrando por whitelist de prueba.
+- `server/.env` local (ignorado por Git) con: ESPOCRM_URL, ESPOCRM_API_KEY,
+  DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, PORT, ESPOCRM_TIMEOUT_MS.
+- Después de cada `git pull` con cambios de EspoCRM: `docker exec espocrm bin/command rebuild`.
+- Después de cambios de dependencias: `npm ci` en `server/` y/o `client/`.
+- Node >= 20 (Baileys 7 y `fetch`/`AbortSignal` lo requieren).
+- No escribir SQL directo sobre la base `espocrm`: usar siempre su API REST.
+- Decidir si el precio de venta se toma de `salePrice` o `salePriceConverted` (moneda).
+- Validar EAN-13 real (13 dígitos + dígito verificador) en la Caja, no solo como string.
+- La unicidad de `phoneWA` hoy depende de un hook; evaluar garantía a nivel DB para concurrencia.
+- Proteger los endpoints del middleware (hoy sin auth) antes de exponerlos fuera de localhost.
+- `.vscode/` queda local, no se commitea.
 
 ------------------------------------------------------------------
 FASE 2 — MVP Módulo Escuchador (Front + Back conectados)
 ------------------------------------------------------------------
-[ ] Definir contrato JSON de endpoints entre server/ y client/.
+[ ] Contrato JSON de endpoints entre server/ y client/.
 [ ] UI de conexión WhatsApp: switch Activo/Inactivo, QR en vivo y guía de conexión.
-[ ] ABM de Whitelist (ContactoCache sincronizado con EspoCRM).
+[ ] ABM de Whitelist contra la API real (ContactoCache sincronizado con EspoCRM).
 [ ] Parser de lenguaje informal + AliasProducto + umbral de certeza.
 [ ] Bandeja de Conciliación (estado REVISION_MANUAL para mensajes ambiguos).
-[ ] Panel de Pedidos en Tránsito (PENDIENTE_RECEPCION -> botón Confirmar Recepción -> RECIBIDO e impacto de stock en EspoCRM).
+[ ] Panel de Pedidos en Tránsito (PENDIENTE_RECEPCION -> Confirmar Recepción -> RECIBIDO + stock en EspoCRM).
 [ ] Historial de pedidos con cancelación/ajuste y reversión de stock en EspoCRM.
 
 ------------------------------------------------------------------
@@ -42,28 +78,38 @@ FASE 3 — Módulo de Caja (POS)
 ------------------------------------------------------------------
 [ ] Apertura y cierre de turno (TurnoCaja + arqueo teórico vs real).
 [ ] Pantalla de venta rápida (máx. 3 interacciones para cobrar, RNF-04).
-[ ] Lectura por pistola EAN-13 (< 1s usando ProductoCache) + búsqueda predictiva.
+[ ] Lectura por pistola EAN-13 (< 1s con ProductoCache) + búsqueda predictiva.
 [ ] Carrito (unidades, bonificaciones, quitar ítems) y medios de cobro (incluyendo COMBINADO).
 [ ] Descuento de stock en EspoCRM al confirmar venta + anulación restituyendo stock + comprobante.
 
 ------------------------------------------------------------------
 FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
 ------------------------------------------------------------------
-[ ] Cola de reintentos offline (ColaSincronizacion) cuando EspoCRM esté caído + backup manual descargable.
-[ ] Reportes (auditoría de mensajes, alias, errores, métricas de proveedores, historial) exportables a .xls/.csv con logo.
-[ ] Módulo Ayuda/Documentación (mensajes ignorados/interceptados con redirección al mensaje origen y alertas de conexión).
+[ ] Cola de reintentos offline (ColaSincronizacion) cuando EspoCRM esté caído + backup manual.
+[ ] Reportes (auditoría de mensajes, alias, errores, métricas, historial) exportables a .xls/.csv con logo.
+[ ] Módulo Ayuda/Documentación (mensajes ignorados/interceptados y alertas de conexión).
 [ ] Control de acceso con SSO Google (OAuth 2.0 / OpenID Connect).
 
 ------------------------------------------------------------------
 FASE 5 — Pruebas reales y Despliegue final
 ------------------------------------------------------------------
-[ ] Pruebas con capturas/chats reales de Vinoteca Sakura para ajustar alias y parser.
+[ ] Pruebas con chats reales de Vinoteca Sakura para ajustar alias y parser.
 [ ] Integrar server/ y client/ en docker-compose.yml (despliegue completo < 2 minutos).
-[ ] Seeders completos y README.md con guía paso a paso y variables de entorno.
+[ ] Seeders completos (vinos/EAN-13/contactos) y ampliar el README con la guía de despliegue.
+
+------------------------------------------------------------------
+ESTADO DE RAMAS (09/12/2026)
+------------------------------------------------------------------
+- main: estructura inicial del repositorio.
+- desarrollo: rama de integración. Backend ESM + frontend + validación.
+- valen: rama de trabajo de Valentín; misma base que desarrollo.
+- lucas: rama de Lucas; al cierre quedó con el mismo contenido que desarrollo (sin este commit de docs).
+- Regla: features -> valen/lucas; integración -> desarrollo. No pushear a la rama personal de otro sin acordar.
 
 ------------------------------------------------------------------
 NOTAS PARA EL EQUIPO (al hacer git pull)
 ------------------------------------------------------------------
 - Si ya tenías los contenedores creados de antes, después de `git pull` y `docker compose up -d` correr una vez:
   docker exec espocrm bin/command rebuild
-- Crear server/.env local (ignorado en Git) con ESPOCRM_URL y ESPOCRM_API_KEY.
+- Crear `server/.env` local (ignorado por Git) con las variables indicadas arriba.
+- La UI del cliente todavía usa datos mock; el backend ya responde en `http://localhost:3001/api/*`.

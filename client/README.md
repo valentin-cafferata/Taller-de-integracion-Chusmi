@@ -1,16 +1,63 @@
-# React + Vite
+# Client — Taller Escuchador Chusmi
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Interfaz web de la Vinoteca Sakura. Construida con **React 19 + Vite 8 + Tailwind CSS v4**.
 
-Currently, two official plugins are available:
+## Requisitos
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Node.js >= 20
 
-## React Compiler
+## Scripts
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```bash
+npm ci          # instalar dependencias exactas del lockfile
+npm run dev     # servidor de desarrollo (http://localhost:5173)
+npm run build   # build de producción en dist/
+npm run preview # previsualizar el build
+npm run lint    # ESLint
+```
 
-## Expanding the ESLint configuration
+## Estructura
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+```
+src/
+├── App.jsx                  # Layout y navegación entre vistas
+├── main.jsx                 # Punto de entrada
+├── index.css                # Tailwind v4 (@import 'tailwindcss')
+├── components/
+│   ├── Sidebar.jsx          # Navegación lateral + MobileNav
+│   ├── Toggle.jsx
+│   ├── StatusBadge.jsx
+│   ├── ConfirmDialog.jsx
+│   └── views/
+│       ├── WhatsAppView.jsx
+│       ├── WhitelistView.jsx
+│       └── PlaceholderView.jsx
+├── data/
+│   └── mockData.js          # Datos mock de la Fase 2
+└── lib/
+    └── validation.js        # Validación de teléfono/tipo (libphonenumber-js)
+```
+
+## Variables de entorno
+
+Crear `client/.env` (ignorado por Git) si hace falta cambiarlas:
+
+| Variable | Default | Descripción |
+|---|---|---|
+| `VITE_ESPOCRM_URL` | `http://localhost:8080` | Link al CRM |
+| `VITE_CAJA_POS_URL` | `http://localhost:5174` | Link a la caja POS |
+
+## Estado
+
+La UI usa **datos mock** (`src/data/mockData.js`). El siguiente paso es conectarla a los endpoints reales del backend:
+
+```
+http://localhost:3001/api/contacts
+http://localhost:3001/api/products
+http://localhost:3001/api/health
+```
+
+## Notas
+
+- Tailwind v4 se configura con el plugin `@tailwindcss/vite`; no hace falta `tailwind.config.js`.
+- La validación de teléfonos usa `libphonenumber-js/mobile`: acepta números móviles en formato internacional (ej. `+5491155550101`) con código de país.
