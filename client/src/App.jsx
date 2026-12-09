@@ -1,169 +1,84 @@
 import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import Sidebar, { MobileNav } from './components/Sidebar.jsx'
+import PlaceholderView from './components/views/PlaceholderView.jsx'
+import WhatsAppView from './components/views/WhatsAppView.jsx'
+import WhitelistView from './components/views/WhitelistView.jsx'
+
+const VIEWS = {
+  whatsapp: {
+    title: 'WhatsApp / Escuchador',
+    subtitle: 'Conectá el número de la vinoteca y monitoreá el estado del escuchador.',
+  },
+  whitelist: {
+    title: 'Whitelist',
+    subtitle: 'Contactos autorizados para enviar pedidos por WhatsApp.',
+  },
+  conciliacion: {
+    title: 'Bandeja de Conciliación',
+    subtitle: 'Revisá los pedidos que el parser no pudo interpretar con certeza.',
+  },
+  pedidos: {
+    title: 'Pedidos en Tránsito',
+    subtitle: 'Seguimiento de la mercadería pendiente de recepción.',
+  },
+}
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [view, setView] = useState('whatsapp')
+  const current = VIEWS[view] ?? VIEWS.whatsapp
+
+  function renderView() {
+    switch (view) {
+      case 'whatsapp':
+        return <WhatsAppView />
+      case 'whitelist':
+        return <WhitelistView />
+      case 'conciliacion':
+        return (
+          <PlaceholderView
+            title="Bandeja de Conciliación"
+            description="Acá van a aparecer los pedidos con estado REVISIÓN MANUAL para aprobar o corregir."
+            phase="Fase 3"
+          />
+        )
+      case 'pedidos':
+        return (
+          <PlaceholderView
+            title="Pedidos en Tránsito"
+            description="Listado de pedidos PENDIENTES DE RECEPCIÓN con su detalle y confirmación de mercadería."
+            phase="Fase 3"
+          />
+        )
+      default:
+        return null
+    }
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img
-            src={heroImg}
-            className="base"
-            width="170"
-            height="179"
-            alt=""
-          />
-          <img
-            src={reactLogo}
-            className="framework"
-            alt="React logo"
-          />
-          <img
-            src={viteLogo}
-            className="vite"
-            alt="Vite logo"
-          />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg
-            className="icon"
-            role="presentation"
-            aria-hidden="true"
-          >
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a
-                href="https://vite.dev/"
-                target="_blank"
-              >
-                <img
-                  className="logo"
-                  src={viteLogo}
-                  alt=""
-                />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a
-                href="https://react.dev/"
-                target="_blank"
-              >
-                <img
-                  className="button-icon"
-                  src={reactLogo}
-                  alt=""
-                />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg
-            className="icon"
-            role="presentation"
-            aria-hidden="true"
-          >
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a
-                href="https://github.com/vitejs/vite"
-                target="_blank"
-              >
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a
-                href="https://chat.vite.dev/"
-                target="_blank"
-              >
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a
-                href="https://x.com/vite_js"
-                target="_blank"
-              >
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a
-                href="https://bsky.app/profile/vite.dev"
-                target="_blank"
-              >
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    <div className="flex min-h-screen bg-slate-50 text-slate-800">
+      <Sidebar
+        activeView={view}
+        onNavigate={setView}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <MobileNav
+          activeView={view}
+          onNavigate={setView}
+        />
+        <main className="flex-1 p-4 md:p-8">
+          <header className="mb-6">
+            <p className="text-xs font-semibold uppercase tracking-wider text-violet-600">
+              Fase 2 · Datos mock
+            </p>
+            <h1 className="mt-1 text-2xl font-semibold text-slate-900 md:text-3xl">
+              {current.title}
+            </h1>
+            <p className="mt-1 max-w-2xl text-sm text-slate-500">{current.subtitle}</p>
+          </header>
+          {renderView()}
+        </main>
+      </div>
+    </div>
   )
 }
 
