@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { mockContacts } from '../../data/mockData.js'
+import { ALLOWED_TIPOS, formatPhone, isValidPhone, isValidTipo } from '../../lib/validation.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 import Toggle from '../Toggle.jsx'
 
@@ -8,18 +9,11 @@ const TIPO_STYLES = {
   CLIENTE: 'border-fuchsia-200 bg-fuchsia-100 text-fuchsia-700',
 }
 
-function normalize(value) {
+function normalizeText(value) {
   return value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-}
-
-function isValidPhone(value) {
-  const trimmed = value.trim()
-  if (!/^\+?[\d\s().-]+$/.test(trimmed)) return false
-  const digits = trimmed.replace(/\D/g, '')
-  return digits.length >= 8 && digits.length <= 15
 }
 
 function WhitelistView() {
@@ -27,17 +21,17 @@ function WhitelistView() {
   const [query, setQuery] = useState('')
   const [modal, setModal] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
-  const [syncing, setSyncing] = useState(false)
-  const [lastSync, setLastSync] = useState(null)
-  const syncTimer = useRef(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [lastRefresh, setLastRefresh] = useState(null)
+  const refreshTimer = useRef(null)
 
-  useEffect(() => () => clearTimeout(syncTimer.current), [])
+  useEffect(() => () => clearTimeout(refreshTimer.current), [])
 
   const filtered = contacts.filter((contact) => {
-    const q = normalize(query.trim())
+    const q = normalizeText(query.trim())
     if (!q) return true
 
-    const nameMatches = normalize(contact.nombre).includes(q)
+    const nameMatches = normalizeText(contact.nombre).includes(q)
     const digitsQuery = query.replace(/\D/g, '')
     const phoneMatches =
       digitsQuery.length > 0 && contact.telefono_wa.replace(/\D/g, '').includes(digitsQuery)
@@ -58,6 +52,8 @@ function WhitelistView() {
   }
 
   function saveContact(form) {
+    if (!isValidTipo(form.tipo)) return
+
     setContacts((prev) => {
       if (form.id) {
         return prev.map((contact) => (contact.id === form.id ? { ...contact, ...form } : contact))
@@ -68,12 +64,12 @@ function WhitelistView() {
     setModal(null)
   }
 
-  function handleSync() {
-    if (syncing) return
-    setSyncing(true)
-    syncTimer.current = setTimeout(() => {
-      setSyncing(false)
-      setLastSync(new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }))
+  function handleRefresh() {
+    if (refreshing) return
+    setRefreshing(true)
+    refreshTimer.current = setTimeout(() => {
+      setRefreshing(false)
+      setLastRefresh(new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }))
     }, 1200)
   }
 
@@ -84,10 +80,10 @@ function WhitelistView() {
           <span>{contacts.length} contactos</span>
           <span className="text-slate-300">·</span>
           <span>{autorizados} autorizados</span>
-          {lastSync && (
+          {lastRefresh && (
             <>
               <span className="text-slate-300">·</span>
-              <span>Última sync {lastSync}</span>
+              <span>Última actualización {lastRefresh}</span>
             </>
           )}
         </div>
@@ -102,11 +98,11 @@ function WhitelistView() {
           </button>
           <button
             type="button"
-            onClick={handleSync}
-            disabled={syncing}
+            onClick={handleRefresh}
+            disabled={refreshing}
             className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {syncing ? 'Sincronizando…' : 'Sincronizar con EspoCRM'}
+            {refreshing ? 'Actualizando…' : 'Actualizar'}
           </button>
         </div>
       </div>
@@ -126,7 +122,7 @@ function WhitelistView() {
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3 font-medium">Nombre</th>
-              <th className="px-4 py-3 font-medium">Teléfono WA</th>
+              <th className="px-4 py-3 font-medium">Teléfono WhatsApp</th>
               <th className="px-4 py-3 font-medium">Tipo</th>
               <th className="px-4 py-3 font-medium">En whitelist</th>
               <th className="px-4 py-3 text-right font-medium">Acciones</th>
@@ -140,7 +136,7 @@ function WhitelistView() {
               >
                 <td className="px-4 py-3 font-medium text-slate-900">{contact.nombre}</td>
                 <td className="px-4 py-3 font-mono text-xs text-slate-600">
-                  {contact.telefono_wa}
+                  {formatPhone(contact.telefono_wa)}
                 </td>
                 <td className="px-4 py-3">
                   <span
@@ -225,7 +221,7 @@ function ContactModal({ contact, onClose, onSave }) {
     id: contact?.id ?? null,
     nombre: contact?.nombre ?? '',
     telefono_wa: contact?.telefono_wa ?? '',
-    tipo: contact?.tipo ?? 'CLIENTE',
+    tipo: isValidTipo(contact?.tipo) ? contact.tipo : 'CLIENTE',
   })
   const [error, setError] = useState('')
 
@@ -242,8 +238,15 @@ function ContactModal({ contact, onClose, onSave }) {
       return
     }
 
+    if (!isValidTipo(form.tipo)) {
+      setError('Tipo inválido: solo se aceptan CLIENTE o PROVEEDOR.')
+      return
+    }
+
     if (!isValidPhone(form.telefono_wa)) {
-      setError('Ingresá un teléfono válido: entre 8 y 15 dígitos.')
+      setError(
+        'Teléfono inválido. Usá formato internacional con código de país. Ej.: +5491155550101.',
+      )
       return
     }
 
@@ -295,9 +298,12 @@ function ContactModal({ contact, onClose, onSave }) {
               required
               value={form.telefono_wa}
               onChange={(event) => update('telefono_wa', event.target.value)}
-              placeholder="+54 9 11 5555-0000"
+              placeholder="+5491155550101"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
             />
+            <span className="mt-1 block text-xs text-slate-400">
+              Formato internacional E.164 con código de país. Ej.: +5491155550101
+            </span>
           </label>
 
           <label className="block text-sm">
@@ -307,8 +313,14 @@ function ContactModal({ contact, onClose, onSave }) {
               onChange={(event) => update('tipo', event.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
             >
-              <option value="CLIENTE">CLIENTE</option>
-              <option value="PROVEEDOR">PROVEEDOR</option>
+              {ALLOWED_TIPOS.map((tipo) => (
+                <option
+                  key={tipo}
+                  value={tipo}
+                >
+                  {tipo}
+                </option>
+              ))}
             </select>
           </label>
 
