@@ -1,6 +1,5 @@
-const path = require("path");
 const { pool } = require("../database/db");
-require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
+const { fetchAllEspoRecords } = require("./espocrmClient");
 
 const VALID_CONTACT_TYPES = new Set(["PROVEEDOR", "CLIENTE"]);
 
@@ -15,44 +14,8 @@ function normalizePhoneWA(rawPhone) {
 /**
  * Obtiene todos los registros activos de `CContact` desde la API REST de EspoCRM.
  */
-async function fetchEspoContacts({
-  baseUrl = process.env.ESPOCRM_URL,
-  apiKey = process.env.ESPOCRM_API_KEY,
-  pageSize = 200,
-} = {}) {
-  if (!baseUrl || !apiKey) {
-    throw new Error("Faltan ESPOCRM_URL o ESPOCRM_API_KEY en las variables de entorno.");
-  }
-
-  const normalizedBase = baseUrl.replace(/\/+$/, "");
-  const headers = {
-    "X-Api-Key": apiKey,
-    "Content-Type": "application/json",
-  };
-
-  const contacts = [];
-  let offset = 0;
-
-  while (true) {
-    const url = `${normalizedBase}/CContact?maxSize=${pageSize}&offset=${offset}`;
-    const res = await fetch(url, { headers });
-
-    if (!res.ok) {
-      throw new Error(`Error al consultar CContact en EspoCRM: ${res.status} ${await res.text()}`);
-    }
-
-    const data = await res.json();
-    const list = Array.isArray(data.list) ? data.list : [];
-    contacts.push(...list);
-
-    if (list.length < pageSize || contacts.length >= (data.total ?? contacts.length)) {
-      break;
-    }
-
-    offset += list.length;
-  }
-
-  return contacts;
+async function fetchEspoContacts(options = {}) {
+  return fetchAllEspoRecords("CContact", options);
 }
 
 /**
