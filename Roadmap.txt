@@ -32,15 +32,15 @@ BACKEND (server/)
 
 FRONTEND (client/)
 [x] React 19 + Vite 8 + Tailwind CSS v4 (plugin @tailwindcss/vite).
-[x] UI de Fase 2 con datos mock: Sidebar, WhatsApp, Whitelist y placeholders de Conciliación/Pedidos.
+[x] UI de Fase 2: Sidebar, WhatsApp, Whitelist y placeholders de Conciliación/Pedidos.
 [x] Validación de teléfono/tipo con `libphonenumber-js` (solo móviles, formato internacional).
-[ ] Conectar la UI a los endpoints reales del backend (hoy usa `src/data/mockData.js`).
-    Base ya lista: `client/src/lib/api.js` (`listContacts`, `updateWhitelist`,
-    `syncContacts`), proxy de Vite `/api` -> 3001, y `mockData.js` + `WhitelistView`
-    ya usan el contrato (`name`, `phoneWA`, `type`, `inWhitelist`).
-    Falta: cargar con `listContacts()`, persistir el toggle con `updateWhitelist()`
-    (optimista + rollback) y que "Actualizar" llame a `syncContacts()`.
-    El ABM (alta/edición/baja) no tiene endpoint: hay que deshabilitarlo.
+[x] Conectar la UI (Whitelist) a los endpoints reales del backend.
+    `WhitelistView` carga con `listContacts()`, persiste el toggle con `updateWhitelist()`
+    (optimista + rollback + `pendingId` para evitar dobles clicks) y "Actualizar" corre
+    `syncContacts()` y recarga. Estados de carga/error y vacío en el JSX.
+    `mockData.js` quedó sin uso y se eliminó.
+[ ] ABM de contactos: deshabilitado en la UI (`ABM_ENABLED = false`) porque no hay
+    endpoints POST/PUT/DELETE; los contactos se administran en EspoCRM.
 
 ------------------------------------------------------------------
 PRÓXIMA SESIÓN (15/12/2026) — FASE 1: BAILEYS / WHATSAPP

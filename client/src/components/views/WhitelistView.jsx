@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { mockContacts } from '../../data/mockData.js'
+import { useCallback, useEffect, useState } from 'react'
+import { listContacts, syncContacts, updateWhitelist } from '../../lib/api.js'
 import { ALLOWED_TYPES, formatPhone, isValidPhone, isValidType } from '../../lib/validation.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 import Toggle from '../Toggle.jsx'
@@ -9,6 +9,12 @@ const TYPE_STYLES = {
   CLIENTE: 'border-fuchsia-200 bg-fuchsia-100 text-fuchsia-700',
 }
 
+// El alta/edición/baja de contactos se administra en EspoCRM: no hay endpoints
+// para eso en el backend. Se deja el ABM escrito y deshabilitado para no perderlo.
+// Para reactivarlo hacen falta POST/PUT/DELETE en /api/contacts y conectar
+// `saveContact`/`removeContact` a la API (hoy mutan solo el estado local).
+const ABM_ENABLED = false
+
 function normalizeText(value) {
   return value
     .normalize('NFD')
@@ -17,15 +23,51 @@ function normalizeText(value) {
 }
 
 function WhitelistView() {
-  const [contacts, setContacts] = useState(() => mockContacts.map((contact) => ({ ...contact })))
+  const [contacts, setContacts] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [pendingId, setPendingId] = useState(null)
   const [query, setQuery] = useState('')
   const [modal, setModal] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
   const [lastRefresh, setLastRefresh] = useState(null)
-  const refreshTimer = useRef(null)
 
-  useEffect(() => () => clearTimeout(refreshTimer.current), [])
+  const applyContacts = useCallback((items) => {
+    setContacts(items)
+    setLastRefresh(new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }))
+  }, [])
+
+  // Recarga manual (botón "Actualizar"): acá sí mostramos el spinner.
+  const loadContacts = useCallback(async () => {
+    try {
+      applyContacts(await listContacts())
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }, [applyContacts])
+
+  // Carga inicial: el `setState` va dentro de callbacks, nunca síncrono en el
+  // cuerpo del efecto, porque `react-hooks/set-state-in-effect` lo rechaza.
+  // El flag `active` evita escribir estado si el componente se desmontó.
+  useEffect(() => {
+    let active = true
+    listContacts()
+      .then((items) => {
+        if (active) applyContacts(items)
+      })
+      .catch((err) => {
+        if (active) setError(err.message)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [applyContacts])
 
   const filtered = contacts.filter((contact) => {
     const q = normalizeText(query.trim())
@@ -41,10 +83,34 @@ function WhitelistView() {
 
   const whitelistedCount = contacts.filter((contact) => contact.inWhitelist).length
 
-  function toggleContact(id, next) {
+  async function toggleContact(id, next) {
+    if (pendingId !== null) return
+
+    const previous = contacts.find((contact) => contact.id === id)?.inWhitelist
+    setPendingId(id)
+    setError('')
+
+    // 1. Pintar el cambio ya (optimista)
     setContacts((prev) =>
       prev.map((contact) => (contact.id === id ? { ...contact, inWhitelist: next } : contact)),
     )
+
+    try {
+      // 2. Pedírselo al servidor
+      const { item } = await updateWhitelist(id, next)
+      // 3. Reconciliar con la fila real que devolvió el backend
+      setContacts((prev) => prev.map((contact) => (contact.id === id ? item : contact)))
+    } catch (err) {
+      // 4. Si falló, volver atrás
+      setContacts((prev) =>
+        prev.map((contact) =>
+          contact.id === id ? { ...contact, inWhitelist: previous } : contact,
+        ),
+      )
+      setError(`No se pudo guardar el cambio: ${err.message}`)
+    } finally {
+      setPendingId(null)
+    }
   }
 
   function removeContact(id) {
@@ -64,22 +130,27 @@ function WhitelistView() {
     setModal(null)
   }
 
-  function handleRefresh() {
+  async function handleRefresh() {
     if (refreshing) return
     setRefreshing(true)
-    refreshTimer.current = setTimeout(() => {
+    setError('')
+    try {
+      await syncContacts()
+      await loadContacts()
+    } catch (err) {
+      setError(`No se pudo sincronizar con EspoCRM: ${err.message}`)
+    } finally {
       setRefreshing(false)
-      setLastRefresh(new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }))
-    }, 1200)
+    }
   }
 
   return (
     <section className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
-          <span>{contacts.length} contactos</span>
+          <span>{loading ? 'Cargando…' : `${contacts.length} contactos`}</span>
           <span className="text-slate-300">·</span>
-          <span>{whitelistedCount} autorizados</span>
+          <span>{loading ? '…' : `${whitelistedCount} autorizados`}</span>
           {lastRefresh && (
             <>
               <span className="text-slate-300">·</span>
@@ -92,7 +163,9 @@ function WhitelistView() {
           <button
             type="button"
             onClick={() => setModal({ mode: 'create' })}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+            disabled={!ABM_ENABLED}
+            title="El alta y edición de contactos se gestiona en EspoCRM"
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Agregar contacto
           </button>
@@ -106,6 +179,12 @@ function WhitelistView() {
           </button>
         </div>
       </div>
+
+      {error && (
+        <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+        </p>
+      )}
 
       <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
         <SearchIcon className="h-5 w-5 shrink-0 text-slate-400" />
@@ -129,6 +208,17 @@ function WhitelistView() {
             </tr>
           </thead>
           <tbody>
+            {loading && (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="px-4 py-10 text-center text-sm text-slate-500"
+                >
+                  Cargando contactos…
+                </td>
+              </tr>
+            )}
+
             {filtered.map((contact) => (
               <tr
                 key={contact.id}
@@ -149,6 +239,7 @@ function WhitelistView() {
                 </td>
                 <td className="px-4 py-3">
                   <Toggle
+                    disabled={pendingId === contact.id}
                     checked={contact.inWhitelist}
                     onChange={(next) => toggleContact(contact.id, next)}
                     label={`Whitelist de ${contact.name}`}
@@ -160,14 +251,18 @@ function WhitelistView() {
                     <button
                       type="button"
                       onClick={() => setModal({ mode: 'edit', contact })}
-                      className="text-xs font-medium text-violet-600 hover:text-violet-800"
+                      disabled={!ABM_ENABLED}
+                      title="La edición de contactos se gestiona en EspoCRM"
+                      className="text-xs font-medium text-violet-600 hover:text-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Editar
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(contact)}
-                      className="text-xs font-medium text-rose-600 hover:text-rose-800"
+                      disabled={!ABM_ENABLED}
+                      title="La baja de contactos se gestiona en EspoCRM"
+                      className="text-xs font-medium text-rose-600 hover:text-rose-800 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Eliminar
                     </button>
@@ -176,13 +271,15 @@ function WhitelistView() {
               </tr>
             ))}
 
-            {filtered.length === 0 && (
+            {!loading && filtered.length === 0 && (
               <tr>
                 <td
                   colSpan={5}
                   className="px-4 py-10 text-center text-sm text-slate-500"
                 >
-                  No hay contactos que coincidan con “{query}”.
+                  {contacts.length === 0
+                    ? 'Todavía no hay contactos sincronizados. Usá “Actualizar” para traerlos de EspoCRM.'
+                    : `No hay contactos que coincidan con “${query}”.`}
                 </td>
               </tr>
             )}

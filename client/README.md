@@ -32,9 +32,8 @@ src/
 │       ├── WhatsAppView.jsx
 │       ├── WhitelistView.jsx
 │       └── PlaceholderView.jsx
-├── data/
-│   └── mockData.js          # Datos mock de la Fase 2
 └── lib/
+    ├── api.js               # Cliente HTTP de la API del backend (contrato camelCase)
     └── validation.js        # Validación de teléfono/tipo (libphonenumber-js)
 ```
 
@@ -49,13 +48,20 @@ Crear `client/.env` (ignorado por Git) si hace falta cambiarlas:
 
 ## Estado
 
-La UI usa **datos mock** (`src/data/mockData.js`). El siguiente paso es conectarla a los endpoints reales del backend:
+La vista de **Whitelist ya está conectada** a la API real: carga con `GET /api/contacts`, guarda el toggle con `PATCH /api/contacts/:id/whitelist` (optimista + rollback) y el botón "Actualizar" corre `POST /api/contacts/sync` y recarga.
 
 ```
 http://localhost:3001/api/contacts
 http://localhost:3001/api/products
 http://localhost:3001/api/health
 ```
+
+En desarrollo, Vite proxea `/api` a `http://localhost:3001` (ver `vite.config.js`), así que el cliente usa rutas relativas.
+
+Pendiente en el cliente:
+
+- **ABM de contactos** (alta/edición/baja): deshabilitado (`ABM_ENABLED = false`) porque no hay endpoints; los contactos se administran en EspoCRM.
+- **Vista de WhatsApp**: bloqueada hasta que exista Baileys y sus endpoints de estado/QR.
 
 ### Contrato de la API
 
@@ -68,7 +74,7 @@ La API responde **camelCase en inglés** (los mismos nombres que usa EspoCRM), n
   "lastSyncedAt": "2026-12-15T21:30:57.000Z" }
 ```
 
-`mockData.js` todavía usa los nombres en español (`nombre`, `telefono_wa`, `en_whitelist`): al conectar la vista hay que mapear esos campos en `lib/api.js` o renombrar las referencias. El detalle completo está en el `README.md` de la raíz.
+Los valores de `type` (`PROVEEDOR` / `CLIENTE`) se mantienen en español porque son términos del dominio. El detalle completo del contrato está en el `README.md` de la raíz.
 
 ## Notas
 
