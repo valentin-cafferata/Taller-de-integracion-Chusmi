@@ -1,7 +1,7 @@
 ROADMAP Y PENDIENTES — TALLER ESCUCHADOR CHUSMI (VINOTECA SAKURA)
 ==================================================================
 
-ESTADO ACTUAL (actualizado al 09/12/2026)
+ESTADO ACTUAL (actualizado al 15/12/2026)
 ------------------------------------------
 INFRAESTRUCTURA
 [x] docker-compose con MariaDB (puerto 3306 expuesto), EspoCRM (8080) y espocrm-daemon.
@@ -23,6 +23,10 @@ BACKEND (server/)
     - Paginación por cursor (keyset) sobre `id`: estable ante altas/bajas durante el sync.
     - Upsert transaccional, resolución de colisiones de EAN-13/teléfono y desactivación de ausentes.
 [x] Endpoints: /api/health, /api/contacts, /api/products.
+[x] Contrato de la API definido: inglés camelCase con el vocabulario de EspoCRM
+    (`id`, `name`, `phoneWA`, `inWhitelist`, `type`, `salePrice`, ...), traducido
+    desde las columnas en español por `server/src/mappers/apiMappers.js`.
+    La BD sigue en español por trazabilidad con la especificación. Documentado en AGENTS.md.
 [x] Scripts `npm start` y `npm run dev`.
 
 FRONTEND (client/)
@@ -30,13 +34,28 @@ FRONTEND (client/)
 [x] UI de Fase 2 con datos mock: Sidebar, WhatsApp, Whitelist y placeholders de Conciliación/Pedidos.
 [x] Validación de teléfono/tipo con `libphonenumber-js` (solo móviles, formato internacional).
 [ ] Conectar la UI a los endpoints reales del backend (hoy usa `src/data/mockData.js`).
+    Ojo: `mockData.js` usa `nombre`/`telefono_wa`/`en_whitelist`; el contrato de la API
+    es `name`/`phoneWA`/`inWhitelist`. El mapeo va en `client/src/lib/api.js`.
 
 ------------------------------------------------------------------
 PRÓXIMA SESIÓN (10/12/2026) — FASE 1: BAILEYS / WHATSAPP
 ------------------------------------------------------------------
-[ ] 0. Integrar el fix de Lucas del `min-w-[640px]` cuando lo suba (mergear en desarrollo y valen).
+[x] 0. Fix de `min-w-[640px]` aplicado y pusheado en `desarrollo` y `valen` (commit `a298c96`).
+       `origin/lucas` sigue con la clase rota: se va a resolver solo cuando Lucas suba su versión.
 [ ] 0.1 Sincronizar `lucas` con el commit de documentación (hoy se dejó sin tocar a propósito).
-[ ] 0.2 Antes de correr Baileys, agregar a `.gitignore` la carpeta de sesión (ej. `server/auth/`).
+[x] 0.2 Carpeta de sesión de Baileys agregada al `.gitignore` (`server/auth/`),
+       ANTES de correr Baileys por primera vez.
+       Por qué: `useMultiFileAuthState` guarda ahí las credenciales del número vinculado
+       (`creds.json`, pre-keys, sesiones). Quien tenga esos archivos puede hacerse pasar
+       por la sesión (leer y enviar mensajes como ese número), así que funcionan como una
+       contraseña y no pueden ir al repo. Además cambian en cada uso (diffs y conflictos
+       constantes) y si dos personas usan la misma sesión, WhatsApp corta la conexión a
+       ambas. Perderlas no rompe nada: se borra la carpeta y se escanea un QR nuevo.
+       Ojo: `.gitignore` solo frena archivos nuevos; si ya estuvieran trackeados haría
+       falta `git rm -r --cached server/auth`.
+       También se corrigieron los patrones escapados (`\*\*` → `**`): con el escape,
+       `**/dist/` y `**/build/` buscaban un directorio literal llamado `*` y no
+       ignoraban nada (por eso `server/dist/` no estaba cubierto).
 [ ] 1. Crear módulo de WhatsApp (ej. `server/src/services/whatsappService.js`) e importarlo desde `index.js`.
     - Import ESM: `import makeWASocket, { useMultiFileAuthState, DisconnectReason } from '@whiskeysockets/baileys'`.
     - Persistir sesión con `useMultiFileAuthState`.
@@ -65,7 +84,11 @@ COSAS QUE NO NOS PODEMOS OLVIDAR
 ------------------------------------------------------------------
 FASE 2 — MVP Módulo Escuchador (Front + Back conectados)
 ------------------------------------------------------------------
-[ ] Contrato JSON de endpoints entre server/ y client/.
+[x] Contrato JSON de endpoints entre server/ y client/.
+    Definido y verificado contra la API real: camelCase en inglés, espejo de EspoCRM.
+    Contacto: `{ id, name, phoneWA, type, inWhitelist, active, lastSyncedAt }`.
+    Producto: `{ id, ean13Code, name, salePrice, currentStock, minStock, active, lastSyncedAt }`.
+    Filtros: `?type=`, `?inWhitelist=`, `?q=`, `?includeInactive=`. PATCH body: `{ inWhitelist }`.
 [ ] UI de conexión WhatsApp: switch Activo/Inactivo, QR en vivo y guía de conexión.
 [ ] ABM de Whitelist contra la API real (ContactoCache sincronizado con EspoCRM).
 [ ] Parser de lenguaje informal + AliasProducto + umbral de certeza.

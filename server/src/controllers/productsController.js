@@ -1,13 +1,6 @@
 import { query } from "../database/db.js";
+import { toProductDto } from "../mappers/apiMappers.js";
 import { normalizeEan13, syncProductsFromEspo } from "../services/productSyncService.js";
-
-function formatProductRow(row) {
-  return {
-    ...row,
-    precio_venta: Number(row.precio_venta),
-    activo: Boolean(row.activo),
-  };
-}
 
 /**
  * GET /api/products
@@ -41,7 +34,7 @@ async function listProducts(req, res) {
       params
     );
 
-    const items = rows.map(formatProductRow);
+    const items = rows.map(toProductDto);
     return res.json({ ok: true, total: items.length, items });
   } catch (error) {
     return res.status(500).json({ ok: false, error: error.message });
@@ -71,7 +64,7 @@ async function getProductByEan(req, res) {
       return res.status(404).json({ ok: false, error: "Producto no encontrado." });
     }
 
-    return res.json({ ok: true, item: formatProductRow(rows[0]) });
+    return res.json({ ok: true, item: toProductDto(rows[0]) });
   } catch (error) {
     return res.status(500).json({ ok: false, error: error.message });
   }

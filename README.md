@@ -27,6 +27,7 @@ El objetivo es que los pedidos que llegan por WhatsApp se interpreten, se valide
 │   └── src/
 │       ├── config/env.js     # Carga y centraliza variables de entorno
 │       ├── database/         # Pool MySQL, schema.sql
+│       ├── mappers/          # Traducción BD (español) -> contrato API (inglés)
 │       ├── services/         # Cliente EspoCRM y sincronización
 │       ├── controllers/      # Lógica de endpoints
 │       ├── routes/           # Rutas Express
@@ -126,17 +127,43 @@ Vite levanta la UI en http://localhost:5173.
 
 ## API del backend
 
+Todos los endpoints responden JSON con un sobre `{ ok: true, ... }`. Los errores usan `{ ok: false, error: "mensaje" }` con el código HTTP correspondiente.
+
 | Método | Ruta | Descripción |
 |---|---|---|
 | `GET` | `/api/health` | Estado de MariaDB y EspoCRM |
-| `GET` | `/api/contacts` | Lista contactos desde `ContactoCache` (`?q=`, `?tipo=`, `?whitelist=`, `?includeInactive=true`) |
+| `GET` | `/api/contacts` | Lista contactos desde `ContactoCache` (`?q=`, `?type=PROVEEDOR\|CLIENTE`, `?inWhitelist=true\|false`, `?includeInactive=true`) |
 | `POST` | `/api/contacts/sync` | Fuerza la sincronización `CContact` -> `ContactoCache` |
-| `PATCH` | `/api/contacts/:id/whitelist` | Activa/desactiva `inWhitelist` en EspoCRM y en la caché |
+| `PATCH` | `/api/contacts/:id/whitelist` | Activa/desactiva `inWhitelist` en EspoCRM y en la caché (body: `{ "inWhitelist": true }`) |
 | `GET` | `/api/products` | Lista productos desde `ProductoCache` (`?q=`, `?includeInactive=true`) |
 | `GET` | `/api/products/ean/:code` | Búsqueda rápida por EAN-13 (para la Caja) |
 | `POST` | `/api/products/sync` | Fuerza la sincronización `CProduct` -> `ProductoCache` |
 
 > Los endpoints todavía no tienen autenticación. No exponer el backend fuera de `localhost`.
+
+### Contrato de datos
+
+La API usa **camelCase en inglés**, con los mismos nombres que las entidades de EspoCRM. La base local sigue en español: la traducción vive en `server/src/mappers/apiMappers.js` y el cliente nunca ve nombres de columnas.
+
+```json
+// GET /api/contacts
+{ "ok": true, "total": 1, "items": [
+  { "id": "6b12cb161feb0ef71", "name": "Bodega Los Andes",
+    "phoneWA": "5491155550142", "type": "PROVEEDOR",
+    "inWhitelist": true, "active": true,
+    "lastSyncedAt": "2026-12-15T21:30:57.000Z" }
+]}
+
+// GET /api/products
+{ "ok": true, "total": 1, "items": [
+  { "id": "6b120c56c9161b6fb", "ean13Code": "7791234567890",
+    "name": "Malbec Reserva", "salePrice": 12500.5,
+    "currentStock": 12, "minStock": 3, "active": true,
+    "lastSyncedAt": "2026-12-15T21:30:57.000Z" }
+]}
+```
+
+Los valores de enum (`type`: `PROVEEDOR` / `CLIENTE`) se mantienen en español porque son términos del dominio.
 
 ---
 

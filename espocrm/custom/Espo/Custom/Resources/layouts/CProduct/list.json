@@ -8,10 +8,6 @@
         "width": 16
     },
     {
-        "name": "salePriceConverted",
-        "width": 16
-    },
-    {
         "name": "salePrice",
         "width": 16
     },

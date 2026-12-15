@@ -1,6 +1,9 @@
-node\_modules/
-\*\*/node\_modules/
+node_modules/
+**/node_modules/
 .env
-\*\*/dist/
-\*\*/build/
-.DS\_Store
+**/dist/
+**/build/
+.DS_Store
+
+# Sesión de Baileys (WhatsApp): credenciales del número vinculado, nunca al repo
+server/auth/

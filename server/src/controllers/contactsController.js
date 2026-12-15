@@ -1,32 +1,26 @@
 import { query } from "../database/db.js";
+import { toContactDto } from "../mappers/apiMappers.js";
 import { updateEspoRecord } from "../services/espocrmClient.js";
 import { syncContactsFromEspo, upsertSingleContact } from "../services/contactSyncService.js";
 
 const VALID_TYPES = new Set(["PROVEEDOR", "CLIENTE"]);
 
-function formatContactRow(row) {
-  return {
-    ...row,
-    en_whitelist: Boolean(row.en_whitelist),
-    activo: Boolean(row.activo),
-  };
-}
-
 /**
  * GET /api/contacts
- * Lista contactos desde `ContactoCache` (soporta `?whitelist=true|false`, `?tipo=`, `?q=`, `?includeInactive=true`).
+ * Lista contactos desde `ContactoCache`.
+ * Filtros: `?inWhitelist=true|false`, `?type=PROVEEDOR|CLIENTE`, `?q=`, `?includeInactive=true`.
  */
 async function listContacts(req, res) {
   try {
     const includeInactive = String(req.query?.includeInactive).toLowerCase() === "true";
-    const whitelistParam = req.query?.whitelist;
-    const tipoParam = typeof req.query?.tipo === "string" ? req.query.tipo.trim().toUpperCase() : "";
+    const inWhitelistParam = req.query?.inWhitelist;
+    const typeParam = typeof req.query?.type === "string" ? req.query.type.trim().toUpperCase() : "";
     const search = typeof req.query?.q === "string" ? req.query.q.trim() : "";
 
-    if (tipoParam !== "" && !VALID_TYPES.has(tipoParam)) {
+    if (typeParam !== "" && !VALID_TYPES.has(typeParam)) {
       return res.status(400).json({
         ok: false,
-        error: "El parámetro 'tipo' debe ser 'PROVEEDOR' o 'CLIENTE'.",
+        error: "El parámetro 'type' debe ser 'PROVEEDOR' o 'CLIENTE'.",
       });
     }
 
@@ -37,15 +31,15 @@ async function listContacts(req, res) {
       conditions.push("activo = TRUE");
     }
 
-    if (whitelistParam === "true" || whitelistParam === "1") {
+    if (inWhitelistParam === "true" || inWhitelistParam === "1") {
       conditions.push("en_whitelist = TRUE");
-    } else if (whitelistParam === "false" || whitelistParam === "0") {
+    } else if (inWhitelistParam === "false" || inWhitelistParam === "0") {
       conditions.push("en_whitelist = FALSE");
     }
 
-    if (tipoParam !== "") {
+    if (typeParam !== "") {
       conditions.push("tipo = ?");
-      params.push(tipoParam);
+      params.push(typeParam);
     }
 
     if (search !== "") {
@@ -64,7 +58,7 @@ async function listContacts(req, res) {
       params
     );
 
-    const items = rows.map(formatContactRow);
+    const items = rows.map(toContactDto);
     return res.json({ ok: true, total: items.length, items });
   } catch (error) {
     return res.status(500).json({ ok: false, error: error.message });
@@ -91,16 +85,16 @@ async function syncContacts(req, res) {
 async function updateWhitelist(req, res) {
   try {
     const id = String(req.params?.id ?? "").trim();
-    const { en_whitelist: enWhitelist } = req.body ?? {};
+    const { inWhitelist } = req.body ?? {};
 
     if (!id) {
       return res.status(400).json({ ok: false, error: "ID de contacto inválido." });
     }
 
-    if (typeof enWhitelist !== "boolean") {
+    if (typeof inWhitelist !== "boolean") {
       return res.status(400).json({
         ok: false,
-        error: "El campo 'en_whitelist' debe ser booleano (true/false).",
+        error: "El campo 'inWhitelist' debe ser booleano (true/false).",
       });
     }
 
@@ -116,7 +110,7 @@ async function updateWhitelist(req, res) {
     let updatedEspoContact;
     try {
       updatedEspoContact = await updateEspoRecord("CContact", id, {
-        inWhitelist: enWhitelist,
+        inWhitelist,
       });
     } catch (error) {
       if (error.httpStatus === 404) {
@@ -135,7 +129,7 @@ async function updateWhitelist(req, res) {
       [id]
     );
 
-    return res.json({ ok: true, item: formatContactRow(rows[0]) });
+    return res.json({ ok: true, item: toContactDto(rows[0]) });
   } catch (error) {
     return res.status(500).json({ ok: false, error: error.message });
   }

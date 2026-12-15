@@ -57,6 +57,19 @@ http://localhost:3001/api/products
 http://localhost:3001/api/health
 ```
 
+### Contrato de la API
+
+La API responde **camelCase en inglés** (los mismos nombres que usa EspoCRM), no los nombres de la base:
+
+```json
+{ "id": "6b12cb161feb0ef71", "name": "Bodega Los Andes",
+  "phoneWA": "5491155550142", "type": "PROVEEDOR",
+  "inWhitelist": true, "active": true,
+  "lastSyncedAt": "2026-12-15T21:30:57.000Z" }
+```
+
+`mockData.js` todavía usa los nombres en español (`nombre`, `telefono_wa`, `en_whitelist`): al conectar la vista hay que mapear esos campos en `lib/api.js` o renombrar las referencias. El detalle completo está en el `README.md` de la raíz.
+
 ## Notas
 
 - Tailwind v4 se configura con el plugin `@tailwindcss/vite`; no hace falta `tailwind.config.js`.

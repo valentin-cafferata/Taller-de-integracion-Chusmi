@@ -38,3 +38,12 @@ Este archivo documenta las decisiones técnicas y la distribución de datos del 
 - **Whitelist estricta:** El escuchador de Baileys solo interpreta mensajes de contactos autorizados; el resto se ignora o se registra según auditoría sin afectar pedidos.
 - **Caja rápida:** Finalizar una venta en mostrador en un máximo de 3 interacciones en pantalla; lectura por escáner EAN-13 en `< 1` segundo.
 - **Resiliencia:** Una caída de WhatsApp no debe bloquear la Caja, y una caída de EspoCRM debe encolar las operaciones localmente para sincronizar al recuperar conexión.
+
+## Contrato de la API (idioma y forma)
+
+- **La BD local usa nombres en español, y es deliberado.** El modelo de datos de la especificación (sección 4.3) nombra entidades y campos en español (`ProductoCache`, `telefono_wa`, `precio_venta`); mantener los mismos nombres hace trazable la comparación entre esquema, documento del taller y defensa.
+- **La API REST habla inglés camelCase, con el vocabulario de EspoCRM.** Contactos: `id`, `name`, `phoneWA`, `type`, `inWhitelist`, `active`, `lastSyncedAt`. Productos: `id`, `ean13Code`, `name`, `salePrice`, `currentStock`, `minStock`, `active`, `lastSyncedAt`.
+- **Nunca devolver una fila de la BD directamente.** La traducción español → inglés vive en `server/src/mappers/apiMappers.js`. Renombrar una columna no debe romper el contrato con el cliente.
+- **Los valores de enum se mantienen en español** (`PROVEEDOR`, `CLIENTE`): son términos del dominio, no de la infraestructura.
+- **Forma de las respuestas:** éxito `{ ok: true, ... }`; error `{ ok: false, error: "mensaje" }` con el código HTTP correspondiente.
+- **Identificadores en JS sin híbridos:** `inWhitelist`, no `enWhitelist`. El español solo aparece en las consultas SQL y en las etiquetas de la UI.

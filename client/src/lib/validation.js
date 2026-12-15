@@ -1,9 +1,9 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js/mobile'
 
-export const ALLOWED_TIPOS = ['CLIENTE', 'PROVEEDOR']
+export const ALLOWED_TYPES = ['CLIENTE', 'PROVEEDOR']
 
-export function isValidTipo(tipo) {
-  return ALLOWED_TIPOS.includes(tipo)
+export function isValidType(type) {
+  return ALLOWED_TYPES.includes(type)
 }
 
 export function isValidPhone(value) {
