@@ -12,7 +12,8 @@ ESPOCRM
 [x] Entidad CProduct (name, ean13Code, salePrice, currentStock, minStock) + layouts list/detail.
 [x] Entidad CContact (name, phoneWA, inWhitelist, type PROVEEDOR/CLIENTE) + layouts + permisos API.
 [x] Hook BeforeSave `UniquePhoneWA`: normaliza phoneWA a dígitos y rechaza duplicados (409) e inválidos (400).
-[ ] Limpiar `salePriceConverted` del layout List de CProduct si no se usa.
+[x] Limpiar `salePriceConverted` del layout List de CProduct (hecho en `e5dd98b`).
+    Queda la etiqueta en `i18n/en_US/CProduct.json`, inofensiva.
 
 BACKEND (server/)
 [x] Migrado a ESM ("type": "module") y Node >= 20. Config centralizada en `src/config/env.js`.
@@ -34,15 +35,21 @@ FRONTEND (client/)
 [x] UI de Fase 2 con datos mock: Sidebar, WhatsApp, Whitelist y placeholders de Conciliación/Pedidos.
 [x] Validación de teléfono/tipo con `libphonenumber-js` (solo móviles, formato internacional).
 [ ] Conectar la UI a los endpoints reales del backend (hoy usa `src/data/mockData.js`).
-    Ojo: `mockData.js` usa `nombre`/`telefono_wa`/`en_whitelist`; el contrato de la API
-    es `name`/`phoneWA`/`inWhitelist`. El mapeo va en `client/src/lib/api.js`.
+    Base ya lista: `client/src/lib/api.js` (`listContacts`, `updateWhitelist`,
+    `syncContacts`), proxy de Vite `/api` -> 3001, y `mockData.js` + `WhitelistView`
+    ya usan el contrato (`name`, `phoneWA`, `type`, `inWhitelist`).
+    Falta: cargar con `listContacts()`, persistir el toggle con `updateWhitelist()`
+    (optimista + rollback) y que "Actualizar" llame a `syncContacts()`.
+    El ABM (alta/edición/baja) no tiene endpoint: hay que deshabilitarlo.
 
 ------------------------------------------------------------------
-PRÓXIMA SESIÓN (10/12/2026) — FASE 1: BAILEYS / WHATSAPP
+PRÓXIMA SESIÓN (15/12/2026) — FASE 1: BAILEYS / WHATSAPP
 ------------------------------------------------------------------
-[x] 0. Fix de `min-w-[640px]` aplicado y pusheado en `desarrollo` y `valen` (commit `a298c96`).
-       `origin/lucas` sigue con la clase rota: se va a resolver solo cuando Lucas suba su versión.
-[ ] 0.1 Sincronizar `lucas` con el commit de documentación (hoy se dejó sin tocar a propósito).
+[x] 0. Fix del `min-w` de la tabla de whitelist: lo resolvió Lucas con `min-w-160`
+       (en Tailwind v4 equivale a `calc(var(--spacing) * 160)` = 640px, verificado).
+       Ya mergeado en las tres ramas.
+[x] 0.1 `lucas` sincronizada con `desarrollo` (incluye docs, contrato de API y su
+       propio React Router). Las tres ramas quedaron en el mismo commit: `a815262`.
 [x] 0.2 Carpeta de sesión de Baileys agregada al `.gitignore` (`server/auth/`),
        ANTES de correr Baileys por primera vez.
        Por qué: `useMultiFileAuthState` guarda ahí las credenciales del número vinculado
@@ -121,18 +128,23 @@ FASE 5 — Pruebas reales y Despliegue final
 [ ] Seeders completos (vinos/EAN-13/contactos) y ampliar el README con la guía de despliegue.
 
 ------------------------------------------------------------------
-ESTADO DE RAMAS (09/12/2026)
+ESTADO DE RAMAS (15/12/2026)
 ------------------------------------------------------------------
 - main: estructura inicial del repositorio.
-- desarrollo: rama de integración. Backend ESM + frontend + validación.
-- valen: rama de trabajo de Valentín; misma base que desarrollo.
-- lucas: rama de Lucas; al cierre quedó con el mismo contenido que desarrollo (sin este commit de docs).
+- desarrollo: rama de integración. Backend + frontend + docs.
+- valen: rama de trabajo de Valentín; al día con desarrollo.
+- lucas: rama de Lucas; al día con desarrollo (incluye su fix de `min-w-160` y React Router).
+- Al cierre de esta sesión las tres ramas apuntan al mismo commit: `a815262`.
 - Regla: features -> valen/lucas; integración -> desarrollo. No pushear a la rama personal de otro sin acordar.
 
 ------------------------------------------------------------------
 NOTAS PARA EL EQUIPO (al hacer git pull)
 ------------------------------------------------------------------
-- Si ya tenías los contenedores creados de antes, después de `git pull` y `docker compose up -d` correr una vez:
-  docker exec espocrm bin/command rebuild
+- Después de este pull correr una vez: `docker exec espocrm bin/command rebuild`
+  (cambió el layout List de CProduct: se sacó `salePriceConverted`).
+- Dependencia nueva en el cliente (`react-router-dom`): correr `npm install` en `client/`.
+  Si `npm ci` falla con EPERM, cerrá el dev server antes: bloquea archivos de `node_modules`.
 - Crear `server/.env` local (ignorado por Git) con las variables indicadas arriba.
-- La UI del cliente todavía usa datos mock; el backend ya responde en `http://localhost:3001/api/*`.
+- La UI del cliente sigue con datos mock, pero ya usa los nombres del contrato de la API
+  (`name`, `phoneWA`, `inWhitelist`). El backend responde en `http://localhost:3001/api/*`
+  y Vite lo proxea desde `/api`.
