@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const serverRoot = path.resolve(currentDir, "../..");
 
 // El `.env` vive en la raíz de `server/`. Se carga una única vez gracias al
 // cache de módulos de ESM, aunque varios archivos importen este módulo.
@@ -10,6 +11,11 @@ dotenv.config({
   path: path.resolve(currentDir, "../../.env"),
   quiet: true,
 });
+
+/** Interpreta flags de entorno tipo `true/1/yes`. */
+function isEnabled(value) {
+  return ["true", "1", "yes", "si", "sí"].includes(String(value ?? "").trim().toLowerCase());
+}
 
 /**
  * Configuración centralizada del middleware, leída desde `.env`.
@@ -27,5 +33,15 @@ export const env = {
     user: process.env.DB_USER || "espocrm",
     password: process.env.DB_PASSWORD || "espocrmpassword",
     database: process.env.DB_NAME || "sakura_middleware",
+  },
+  whatsapp: {
+    // Apagado por defecto: quien no tenga una sesión vinculada puede correr el
+    // server (y la Caja) sin que Baileys intente conectarse.
+    enabled: isEnabled(process.env.WHATSAPP_ENABLED),
+    // Carpeta de sesión de Baileys (`creds.json`, pre-keys, etc.). Son
+    // credenciales: está ignorada por Git (`server/auth/`).
+    authDir: process.env.WHATSAPP_AUTH_DIR
+      ? path.resolve(serverRoot, process.env.WHATSAPP_AUTH_DIR)
+      : path.join(serverRoot, "auth"),
   },
 };
