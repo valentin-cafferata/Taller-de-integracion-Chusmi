@@ -63,11 +63,14 @@ PRÓXIMA SESIÓN (16/12/2026) — FASE 1: BAILEYS / WHATSAPP
        También se corrigieron los patrones escapados (`\*\*` → `**`): con el escape,
        `**/dist/` y `**/build/` buscaban un directorio literal llamado `*` y no
        ignoraban nada (por eso `server/dist/` no estaba cubierto).
-[ ] 1. Crear módulo de WhatsApp (ej. `server/src/services/whatsappService.js`) e importarlo desde `index.js`.
-    - Import ESM: `import makeWASocket, { useMultiFileAuthState, DisconnectReason } from '@whiskeysockets/baileys'`.
-    - Persistir sesión con `useMultiFileAuthState`.
-[ ] 2. Sumar `qrcode-terminal` (o `qrcode`) y mostrar el QR en consola para vincular el número de prueba.
-[ ] 3. Reconectar ante cierres usando `DisconnectReason` y exponer el estado de conexión.
+[x] 1. Módulo `server/src/services/whatsappService.js` creado (start/stop/status/QR) con
+       sesión persistida (`useMultiFileAuthState`). `pino` y `qrcode` son dependencias
+       explícitas; `env.whatsapp.enabled` (default false) y `env.whatsapp.authDir`.
+       Falta importarlo/arrancarlo desde `index.js` (Paso 6).
+[x] 2. QR en consola (ASCII con `qrcode`) y como data URL para `getQr()`/`qrAvailable`.
+[x] 3. Reconexión con `DisconnectReason` y backoff exponencial (2s..30s); no reconecta en
+       `loggedOut` (pide borrar sesión y re-vincular). `getStatus()` expone el estado real.
+       Falta: prueba real escaneando QR con número de prueba y prueba de reconexión.
 [ ] 4. Escuchar `messages.upsert`, ignorar mensajes propios/grupos/estados y filtrar por whitelist
     (`ContactoCache.en_whitelist`).
 [ ] 5. Registrar en `LogMensaje` los mensajes procesados/ignorados para auditoría.

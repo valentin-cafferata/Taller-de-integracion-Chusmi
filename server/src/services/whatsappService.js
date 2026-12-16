@@ -1,9 +1,11 @@
 import makeWASocket, {
   Browsers,
+  DisconnectReason,
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
+import QRCode from "qrcode";
 
 import { env } from "../config/env.js";
 
@@ -11,17 +13,23 @@ import { env } from "../config/env.js";
 // logger y logueamos nosotros solo lo relevante.
 const baileysLogger = pino({ level: "silent" });
 
+const RECONNECT_BASE_DELAY_MS = 2000;
+const RECONNECT_MAX_DELAY_MS = 30000;
+
 // Estado en memoria del módulo (singleton). No persiste: se reconstruye al
 // arrancar. Lo único que persiste es la sesión en `env.whatsapp.authDir`.
 const state = {
   sock: null,
   connected: false,
   user: null,
+  qrRaw: null,
   qrDataUrl: null,
   lastDisconnectAt: null,
   lastError: null,
   starting: null,
   stopping: false,
+  reconnectTimer: null,
+  reconnectAttempts: 0,
 };
 
 function normalizeUser(user) {
@@ -48,7 +56,6 @@ export function getStatus() {
 
 /**
  * QR actual como data URL, o `null` si no hay.
- * La captura y el render del QR se implementan en el Paso 2.
  */
 export function getQr() {
   return state.qrDataUrl;
@@ -82,6 +89,8 @@ export async function startWhatsApp() {
 async function startInternal() {
   try {
     state.stopping = false;
+    state.qrRaw = null;
+    state.qrDataUrl = null;
 
     const { state: authState, saveCreds } = await useMultiFileAuthState(
       env.whatsapp.authDir
@@ -108,7 +117,7 @@ async function startInternal() {
       markOnlineOnConnect: false,
       // No descargar todo el historial: solo nos interesan los mensajes nuevos.
       syncFullHistory: false,
-      // En v7 `printQRInTerminal` quedó deprecado: el QR lo mostramos nosotros (Paso 2).
+      // En v7 `printQRInTerminal` quedó deprecado: el QR lo mostramos nosotros.
     });
 
     state.sock = sock;
@@ -138,13 +147,80 @@ async function startInternal() {
   }
 }
 
+function handleQr(qr) {
+  state.qrRaw = qr;
+
+  QRCode.toString(qr, { type: "terminal", small: true })
+    .then((ascii) => {
+      if (state.qrRaw !== qr) return; // ya llegó un QR más nuevo
+      console.log(
+        "\n[WhatsApp] Escaneá este QR desde WhatsApp > Dispositivos vinculados:\n"
+      );
+      console.log(ascii);
+    })
+    .catch((err) =>
+      console.warn(
+        "[WhatsApp] No se pudo mostrar el QR en consola:",
+        err?.message ?? err
+      )
+    );
+
+  QRCode.toDataURL(qr, { margin: 1, width: 320 })
+    .then((url) => {
+      if (state.qrRaw === qr) state.qrDataUrl = url;
+    })
+    .catch((err) =>
+      console.warn(
+        "[WhatsApp] No se pudo generar la imagen del QR:",
+        err?.message ?? err
+      )
+    );
+}
+
+function clearReconnectTimer() {
+  if (state.reconnectTimer) {
+    clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = null;
+  }
+}
+
+// Backoff exponencial: 2s, 4s, 8s, 16s, 30s, 30s...
+function reconnectDelayMs(attempt) {
+  return Math.min(
+    RECONNECT_BASE_DELAY_MS * 2 ** (attempt - 1),
+    RECONNECT_MAX_DELAY_MS
+  );
+}
+
+function scheduleReconnect(delayMs) {
+  if (!env.whatsapp.enabled || state.stopping) return;
+  clearReconnectTimer();
+  state.reconnectTimer = setTimeout(() => {
+    state.reconnectTimer = null;
+    if (state.stopping || !env.whatsapp.enabled) return;
+    startWhatsApp().catch((err) => {
+      console.warn(
+        "[WhatsApp] Error al reintentar conexión:",
+        err?.message ?? err
+      );
+    });
+  }, delayMs);
+}
+
 function handleConnectionUpdate(sock, update) {
-  const { connection, lastDisconnect } = update;
+  const { connection, lastDisconnect, qr } = update;
+
+  if (qr) {
+    handleQr(qr);
+  }
 
   if (connection === "open") {
     state.connected = true;
     state.user = normalizeUser(sock.user);
     state.lastError = null;
+    state.reconnectAttempts = 0;
+    state.qrRaw = null;
+    state.qrDataUrl = null;
     console.log(
       `[WhatsApp] Conectado como ${state.user?.name ?? "(sin nombre)"} (${state.user?.id ?? "?"}).`
     );
@@ -154,6 +230,8 @@ function handleConnectionUpdate(sock, update) {
   if (connection === "close") {
     state.connected = false;
     state.user = null;
+    state.qrRaw = null;
+    state.qrDataUrl = null;
 
     // Solo soltamos la referencia si el socket cerrado sigue siendo el actual.
     if (state.sock === sock) {
@@ -168,14 +246,25 @@ function handleConnectionUpdate(sock, update) {
     state.lastDisconnectAt = new Date().toISOString();
 
     const statusCode = lastDisconnect?.error?.output?.statusCode;
+
+    if (statusCode === DisconnectReason.loggedOut) {
+      state.lastError =
+        "Sesión de WhatsApp cerrada (loggedOut). Borrá la carpeta de sesión y vinculá con un QR nuevo.";
+      state.reconnectAttempts = 0;
+      console.warn(`[WhatsApp] ${state.lastError}`);
+      return;
+    }
+
     state.lastError =
       lastDisconnect?.error?.message ??
       `Conexión cerrada (código ${statusCode ?? "desconocido"}).`;
 
+    state.reconnectAttempts += 1;
+    const delayMs = reconnectDelayMs(state.reconnectAttempts);
     console.warn(
-      `[WhatsApp] Conexión cerrada (código ${statusCode ?? "desconocido"}): ${state.lastError}`
+      `[WhatsApp] Conexión cerrada (código ${statusCode ?? "desconocido"}): ${state.lastError}. Reconectando en ${delayMs} ms (intento ${state.reconnectAttempts})...`
     );
-    // Paso 2: reconectar acá según DisconnectReason (salvo loggedOut).
+    scheduleReconnect(delayMs);
   }
 }
 
@@ -183,11 +272,15 @@ function handleConnectionUpdate(sock, update) {
  * Cierra el socket actual (si lo hay). No lanza si ya estaba cerrado.
  */
 export async function stopWhatsApp() {
+  clearReconnectTimer();
+  state.stopping = true;
+
   const sock = state.sock;
   state.sock = null;
   state.connected = false;
   state.user = null;
-  state.stopping = true;
+  state.qrRaw = null;
+  state.qrDataUrl = null;
 
   if (!sock) {
     return { ok: true };
