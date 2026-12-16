@@ -12,11 +12,6 @@ export function isValidPhone(value) {
   return phone.getType() === 'MOBILE'
 }
 
-export function normalizePhone(value) {
-  const phone = parsePhoneNumberFromString(value, 'AR')
-  return phone?.isValid() ? phone.number : value
-}
-
 export function formatPhone(value) {
   const phone = parsePhoneNumberFromString(value, 'AR')
   if (!phone || !phone.isValid()) return value

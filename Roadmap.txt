@@ -1,7 +1,7 @@
 ROADMAP Y PENDIENTES — TALLER ESCUCHADOR CHUSMI (VINOTECA SAKURA)
 ==================================================================
 
-ESTADO ACTUAL (actualizado al 15/12/2026)
+ESTADO ACTUAL (actualizado al 16/12/2026)
 ------------------------------------------
 INFRAESTRUCTURA
 [x] docker-compose con MariaDB (puerto 3306 expuesto), EspoCRM (8080) y espocrm-daemon.
@@ -43,7 +43,7 @@ FRONTEND (client/)
     endpoints POST/PUT/DELETE; los contactos se administran en EspoCRM.
 
 ------------------------------------------------------------------
-PRÓXIMA SESIÓN (15/12/2026) — FASE 1: BAILEYS / WHATSAPP
+PRÓXIMA SESIÓN (16/12/2026) — FASE 1: BAILEYS / WHATSAPP
 ------------------------------------------------------------------
 [x] 0. Fix del `min-w` de la tabla de whitelist: lo resolvió Lucas con `min-w-160`
        (en Tailwind v4 equivale a `calc(var(--spacing) * 160)` = 640px, verificado).
@@ -84,6 +84,11 @@ COSAS QUE NO NOS PODEMOS OLVIDAR
 - No escribir SQL directo sobre la base `espocrm`: usar siempre su API REST.
 - Decidir si el precio de venta se toma de `salePrice` o `salePriceConverted` (moneda).
 - Validar EAN-13 real (13 dígitos + dígito verificador) en la Caja, no solo como string.
+- Teléfonos: decisión tomada = **Opción 2** (ver `AGENTS.md`, sección "Validación y forma canónica de teléfonos").
+  Regla: solo dígitos, 8–15, sin `+`. `client/` valida móvil AR como UX; `server/` normaliza
+  en los futuros endpoints de escritura; `espocrm/` sigue siendo la autoridad de unicidad.
+  Pendiente: implementar la normalización en `server/` al crear el ABM. `normalizePhone` del
+  cliente se eliminó (era código muerto y devolvía `+`).
 - La unicidad de `phoneWA` hoy depende de un hook; evaluar garantía a nivel DB para concurrencia.
 - Proteger los endpoints del middleware (hoy sin auth) antes de exponerlos fuera de localhost.
 - `.vscode/` queda local, no se commitea.
@@ -128,13 +133,13 @@ FASE 5 — Pruebas reales y Despliegue final
 [ ] Seeders completos (vinos/EAN-13/contactos) y ampliar el README con la guía de despliegue.
 
 ------------------------------------------------------------------
-ESTADO DE RAMAS (15/12/2026)
+ESTADO DE RAMAS (16/12/2026)
 ------------------------------------------------------------------
 - main: estructura inicial del repositorio.
 - desarrollo: rama de integración. Backend + frontend + docs.
 - valen: rama de trabajo de Valentín; al día con desarrollo.
 - lucas: rama de Lucas; al día con desarrollo (incluye su fix de `min-w-160` y React Router).
-- Al cierre de esta sesión las tres ramas apuntan al mismo commit: `a815262`.
+- Al cierre de esta sesión las tres ramas apuntan al mismo commit: `1feb630`.
 - Regla: features -> valen/lucas; integración -> desarrollo. No pushear a la rama personal de otro sin acordar.
 
 ------------------------------------------------------------------
@@ -145,6 +150,7 @@ NOTAS PARA EL EQUIPO (al hacer git pull)
 - Dependencia nueva en el cliente (`react-router-dom`): correr `npm install` en `client/`.
   Si `npm ci` falla con EPERM, cerrá el dev server antes: bloquea archivos de `node_modules`.
 - Crear `server/.env` local (ignorado por Git) con las variables indicadas arriba.
-- La UI del cliente sigue con datos mock, pero ya usa los nombres del contrato de la API
-  (`name`, `phoneWA`, `inWhitelist`). El backend responde en `http://localhost:3001/api/*`
-  y Vite lo proxea desde `/api`.
+- La UI de Whitelist ya está conectada a la API real (contrato camelCase en inglés:
+  `name`, `phoneWA`, `inWhitelist`). El backend responde en `http://localhost:3001/api/*`
+  y Vite lo proxea desde `/api`. Para probar en local: levantar `server/` (`npm run dev`).
+- La vista de WhatsApp sigue bloqueada hasta que exista Baileys y sus endpoints de estado/QR.
