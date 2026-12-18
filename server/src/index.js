@@ -6,9 +6,11 @@ import { env } from "./config/env.js";
 import { pool, testConnection } from "./database/db.js";
 import { syncContactsFromEspo } from "./services/contactSyncService.js";
 import { syncProductsFromEspo } from "./services/productSyncService.js";
+import { startWhatsApp, stopWhatsApp } from "./services/whatsappService.js";
 import healthRoutes from "./routes/healthRoutes.js";
 import contactsRoutes from "./routes/contactsRoutes.js";
 import productsRoutes from "./routes/productsRoutes.js";
+import whatsappRoutes from "./routes/whatsappRoutes.js";
 
 const PORT = env.port;
 
@@ -21,6 +23,7 @@ export function createApp() {
   app.use("/api/health", healthRoutes);
   app.use("/api/contacts", contactsRoutes);
   app.use("/api/products", productsRoutes);
+  app.use("/api/whatsapp", whatsappRoutes);
 
   app.use((req, res) => {
     res.status(404).json({ ok: false, error: "Ruta no encontrada." });
@@ -76,8 +79,27 @@ export async function startServer() {
     console.warn("[Sync] Error inesperado en la sincronización inicial:", err?.message);
   });
 
+  // WhatsApp también arranca de forma no bloqueante: si está deshabilitado
+  // (WHATSAPP_ENABLED=false) o falla, el servidor y la Caja siguen operando.
+  if (env.whatsapp.enabled) {
+    console.log("[WhatsApp] Iniciando escuchador en segundo plano...");
+    startWhatsApp().catch((err) => {
+      console.warn("[WhatsApp] Error inesperado al iniciar:", err?.message);
+    });
+  } else {
+    console.log("[WhatsApp] Deshabilitado (WHATSAPP_ENABLED=false).");
+  }
+
+  let shuttingDown = false;
   const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`[Server] Recibido ${signal}, cerrando servidor...`);
+
+    await stopWhatsApp().catch((err) => {
+      console.warn("[WhatsApp] Error al detener el escuchador:", err?.message);
+    });
+
     server.close(async () => {
       await pool.end().catch(() => {});
       process.exit(0);

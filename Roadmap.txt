@@ -66,21 +66,29 @@ PRÓXIMA SESIÓN (16/12/2026) — FASE 1: BAILEYS / WHATSAPP
 [x] 1. Módulo `server/src/services/whatsappService.js` creado (start/stop/status/QR) con
        sesión persistida (`useMultiFileAuthState`). `pino` y `qrcode` son dependencias
        explícitas; `env.whatsapp.enabled` (default false) y `env.whatsapp.authDir`.
-       Falta importarlo/arrancarlo desde `index.js` (Paso 6).
+       Ya conectado al arranque/cierre de `server/src/index.js`.
 [x] 2. QR en consola (ASCII con `qrcode`) y como data URL para `getQr()`/`qrAvailable`.
 [x] 3. Reconexión con `DisconnectReason` y backoff exponencial (2s..30s); no reconecta en
        `loggedOut` (pide borrar sesión y re-vincular). `getStatus()` expone el estado real.
        Falta: prueba real escaneando QR con número de prueba y prueba de reconexión.
-[ ] 4. Escuchar `messages.upsert`, ignorar mensajes propios/grupos/estados y filtrar por whitelist
-    (`ContactoCache.en_whitelist`).
-[ ] 5. Registrar en `LogMensaje` los mensajes procesados/ignorados para auditoría.
-[ ] 6. Endpoints mínimos de Fase 1: estado de conexión y QR (para la UI).
+[x] 4. Escuchar `messages.upsert`, ignorar mensajes propios/grupos/estados/canales y filtrar
+       por whitelist (`ContactoCache.en_whitelist` y `activo`) en
+       `server/src/services/messageListenerService.js` (incluye manejo de `@lid`/`remoteJidAlt`
+       y extracción de texto con desenvoltura de ephemeral/viewOnce). Falta prueba real.
+[x] 5. Registrar en `LogMensaje` los mensajes aceptados por whitelist (como `REVISION_MANUAL`
+       con `detalle_error = "Parser pendiente (Fase 2)"`) en
+       `server/src/services/messageLogService.js`, con deduplicación por `wa_message_id`.
+       Ignorados y media sin texto no se persisten. Falta prueba real contra MariaDB.
+[x] 6. Endpoints mínimos de Fase 1: `/api/whatsapp/{status,qr,start,stop}` y arranque/cierre
+       en `server/src/index.js`. `WHATSAPP_ENABLED` y `WHATSAPP_AUTH_DIR` documentados en
+       `server/.env.example` y `README.md`.
 
 ------------------------------------------------------------------
 COSAS QUE NO NOS PODEMOS OLVIDAR
 ------------------------------------------------------------------
 - `server/.env` local (ignorado por Git) con: ESPOCRM_URL, ESPOCRM_API_KEY,
-  DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, PORT, ESPOCRM_TIMEOUT_MS.
+  DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, PORT, ESPOCRM_TIMEOUT_MS,
+  WHATSAPP_ENABLED, WHATSAPP_AUTH_DIR.
 - Después de cada `git pull` con cambios de EspoCRM: `docker exec espocrm bin/command rebuild`.
 - Después de cambios de dependencias: `npm ci` en `server/` y/o `client/`.
 - Node >= 20 (Baileys 7 y `fetch`/`AbortSignal` lo requieren).
@@ -104,7 +112,8 @@ FASE 2 — MVP Módulo Escuchador (Front + Back conectados)
     Contacto: `{ id, name, phoneWA, type, inWhitelist, active, lastSyncedAt }`.
     Producto: `{ id, ean13Code, name, salePrice, currentStock, minStock, active, lastSyncedAt }`.
     Filtros: `?type=`, `?inWhitelist=`, `?q=`, `?includeInactive=`. PATCH body: `{ inWhitelist }`.
-[ ] UI de conexión WhatsApp: switch Activo/Inactivo, QR en vivo y guía de conexión.
+[x] UI de conexión WhatsApp: switch Activo/Inactivo, QR en vivo y guía de conexión
+    conectados a `/api/whatsapp/*` (falta verificación real escaneando el QR).
 [ ] ABM de Whitelist contra la API real (ContactoCache sincronizado con EspoCRM).
 [ ] Parser de lenguaje informal + AliasProducto + umbral de certeza.
 [ ] Bandeja de Conciliación (estado REVISION_MANUAL para mensajes ambiguos).
@@ -142,7 +151,7 @@ ESTADO DE RAMAS (16/12/2026)
 - desarrollo: rama de integración. Backend + frontend + docs.
 - valen: rama de trabajo de Valentín; al día con desarrollo.
 - lucas: rama de Lucas; al día con desarrollo (incluye su fix de `min-w-160` y React Router).
-- Al cierre de esta sesión las tres ramas apuntan al mismo commit: `1feb630`.
+- Al cierre del 16/12/2026 las tres ramas apuntaban al mismo commit: `3aa8354`.
 - Regla: features -> valen/lucas; integración -> desarrollo. No pushear a la rama personal de otro sin acordar.
 
 ------------------------------------------------------------------
@@ -156,4 +165,5 @@ NOTAS PARA EL EQUIPO (al hacer git pull)
 - La UI de Whitelist ya está conectada a la API real (contrato camelCase en inglés:
   `name`, `phoneWA`, `inWhitelist`). El backend responde en `http://localhost:3001/api/*`
   y Vite lo proxea desde `/api`. Para probar en local: levantar `server/` (`npm run dev`).
-- La vista de WhatsApp sigue bloqueada hasta que exista Baileys y sus endpoints de estado/QR.
+- La vista de WhatsApp ya consulta `/api/whatsapp/*`; por defecto `WHATSAPP_ENABLED=false`,
+  así que para vincular un número de prueba hay que habilitarla en `server/.env`.

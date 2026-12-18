@@ -115,6 +115,8 @@ Vite levanta la UI en http://localhost:5173.
 | `DB_PASSWORD` | `espocrmpassword` | Password de BD |
 | `DB_NAME` | `sakura_middleware` | Base de datos del middleware |
 | `PORT` | `3001` | Puerto del backend |
+| `WHATSAPP_ENABLED` | `false` | Habilita el escuchador de Baileys (`true`/`1`/`yes`) |
+| `WHATSAPP_AUTH_DIR` | `auth` | Carpeta de sesión de Baileys (relativa a `server/`, ignorada por Git) |
 
 ### Frontend (`client/.env`)
 
@@ -138,6 +140,10 @@ Todos los endpoints responden JSON con un sobre `{ ok: true, ... }`. Los errores
 | `GET` | `/api/products` | Lista productos desde `ProductoCache` (`?q=`, `?includeInactive=true`) |
 | `GET` | `/api/products/ean/:code` | Búsqueda rápida por EAN-13 (para la Caja) |
 | `POST` | `/api/products/sync` | Fuerza la sincronización `CProduct` -> `ProductoCache` |
+| `GET` | `/api/whatsapp/status` | Estado del escuchador de WhatsApp (Baileys) |
+| `GET` | `/api/whatsapp/qr` | QR actual como data URL (`null` si no hay QR disponible) |
+| `POST` | `/api/whatsapp/start` | Inicia el escuchador (requiere `WHATSAPP_ENABLED=true`) |
+| `POST` | `/api/whatsapp/stop` | Detiene el escuchador sin borrar la sesión guardada |
 
 > Los endpoints todavía no tienen autenticación. No exponer el backend fuera de `localhost`.
 
@@ -192,8 +198,8 @@ Flujo recomendado: trabajar en `valen`/`lucas`, integrar en `desarrollo`. No pus
 ## Estado actual
 
 - **Fase 0 (infraestructura y CRM):** completa.
-- **Backend:** Express + MariaDB + sincronización con EspoCRM funcionando.
-- **Frontend:** UI de Fase 2 con datos mock (falta conectar a la API).
-- **Próximo:** Fase 1, integración de Baileys/WhatsApp (QR, sesión y escucha de mensajes).
+- **Backend:** Express + MariaDB + sincronización con EspoCRM + servicio y rutas de WhatsApp (`start`/`stop`/`status`/`qr`).
+- **Frontend:** Whitelist y WhatsApp conectados a la API real; Conciliación y Pedidos todavía en placeholder.
+- **Próximo:** Fase 1 pasos 4 y 5 (escuchar `messages.upsert`, filtro whitelist y `LogMensaje`) y prueba real escaneando el QR.
 
 Detalle completo en `Roadmap.txt`.

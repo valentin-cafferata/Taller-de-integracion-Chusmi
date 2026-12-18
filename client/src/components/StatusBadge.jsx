@@ -5,6 +5,12 @@ const STYLES = {
     dot: 'bg-slate-400',
     pulse: false,
   },
+  CONECTANDO: {
+    label: 'Conectando',
+    container: 'border-sky-200 bg-sky-50 text-sky-700',
+    dot: 'bg-sky-500',
+    pulse: true,
+  },
   ESPERANDO_QR: {
     label: 'Esperando QR',
     container: 'border-amber-200 bg-amber-50 text-amber-700',

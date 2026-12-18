@@ -29,3 +29,19 @@ export function updateWhitelist(id, inWhitelist) {
 export function syncContacts() {
   return request('/contacts/sync', { method: 'POST' })
 }
+
+export function getWhatsAppStatus() {
+  return request('/whatsapp/status')
+}
+
+export function getWhatsAppQr() {
+  return request('/whatsapp/qr')
+}
+
+export function startWhatsApp() {
+  return request('/whatsapp/start', { method: 'POST' })
+}
+
+export function stopWhatsApp() {
+  return request('/whatsapp/stop', { method: 'POST' })
+}

@@ -8,6 +8,8 @@ import pino from "pino";
 import QRCode from "qrcode";
 
 import { env } from "../config/env.js";
+import { handleMessagesUpsert } from "./messageListenerService.js";
+import { recordMessageLog } from "./messageLogService.js";
 
 // Baileys es muy verboso (loguea cada evento, clave y grupo). Silenciamos su
 // logger y logueamos nosotros solo lo relevante.
@@ -46,6 +48,7 @@ function normalizeUser(user) {
 export function getStatus() {
   return {
     enabled: env.whatsapp.enabled,
+    active: Boolean(state.sock || state.starting || state.reconnectTimer),
     connected: state.connected,
     user: state.user,
     qrAvailable: Boolean(state.qrDataUrl),
@@ -135,6 +138,15 @@ async function startInternal() {
           err?.message ?? err
         );
       }
+    });
+
+    sock.ev.on("messages.upsert", (event) => {
+      handleMessagesUpsert(event, { onResult: recordMessageLog }).catch((err) => {
+        console.warn(
+          "[WhatsApp] Error procesando messages.upsert:",
+          err?.message ?? err
+        );
+      });
     });
 
     console.log("[WhatsApp] Socket iniciado; esperando conexión...");
