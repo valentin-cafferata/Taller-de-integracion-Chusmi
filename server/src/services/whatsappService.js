@@ -1,3 +1,5 @@
+import { rm } from "node:fs/promises";
+
 import makeWASocket, {
   Browsers,
   DisconnectReason,
@@ -196,6 +198,20 @@ function clearReconnectTimer() {
   }
 }
 
+/**
+ * Borra la sesión persistida de Baileys (`authDir`).
+ * Se usa cuando WhatsApp invalida la sesión (loggedOut): las credenciales
+ * guardadas ya no sirven y hay que vincular de nuevo con un QR.
+ */
+async function clearAuthSession() {
+  await rm(env.whatsapp.authDir, { recursive: true, force: true });
+  state.qrRaw = null;
+  state.qrDataUrl = null;
+  console.log(
+    "[WhatsApp] Carpeta de sesión eliminada; se va a generar un QR nuevo."
+  );
+}
+
 // Backoff exponencial: 2s, 4s, 8s, 16s, 30s, 30s...
 function reconnectDelayMs(attempt) {
   return Math.min(
@@ -261,9 +277,23 @@ function handleConnectionUpdate(sock, update) {
 
     if (statusCode === DisconnectReason.loggedOut) {
       state.lastError =
-        "Sesión de WhatsApp cerrada (loggedOut). Borrá la carpeta de sesión y vinculá con un QR nuevo.";
+        "Sesión cerrada desde el teléfono. Generando un QR nuevo para volver a vincular…";
       state.reconnectAttempts = 0;
       console.warn(`[WhatsApp] ${state.lastError}`);
+
+      // La sesión guardada quedó invalidada: se descarta y se arranca de cero
+      // para que Baileys emita un QR nuevo (la UI lo muestra al hacer polling).
+      clearAuthSession()
+        .then(() => {
+          if (state.stopping || !env.whatsapp.enabled) return;
+          scheduleReconnect(0);
+        })
+        .catch((err) => {
+          state.lastError = `No se pudo limpiar la sesión de WhatsApp: ${
+            err?.message ?? err
+          }`;
+          console.warn("[WhatsApp]", state.lastError);
+        });
       return;
     }
 
