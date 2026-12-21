@@ -35,7 +35,7 @@ BACKEND (server/)
 
 FRONTEND (client/)
 [x] React 19 + Vite 8 + Tailwind CSS v4 (plugin @tailwindcss/vite).
-[x] UI de Fase 2: Sidebar, WhatsApp, Whitelist, Conciliación y Pedidos en Tránsito.
+[x] UI de Fase 2: Sidebar, WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial.
 [x] Validación de teléfono/tipo con `libphonenumber-js` (solo móviles, formato internacional).
 [x] Conectar la UI (Whitelist) a los endpoints reales del backend.
     `WhitelistView` carga con `listContacts()`, persiste el toggle con `updateWhitelist()`
@@ -185,7 +185,29 @@ FASE 2 — MVP Módulo Escuchador (Front + Back conectados)
     - Verificado: `npm test` (20 casos), `npm run lint`, `npm run build`, integración HTTP real
       (listado, detalle, recepción, 409 venta confirmada / doble recepción, 400/404) y flujo
       visual en navegador; limpieza de filas de prueba y stock de Trapiche restaurado (24).
-[ ] Historial de pedidos con cancelación/ajuste y reversión de stock en EspoCRM.
+[x] Historial de pedidos con cancelación/ajuste y reversión de stock en EspoCRM (hecho 21/12/2026):
+    - `server/src/services/orderStockMath.js` (puro): `computeStockAdjustmentDeltas` /
+      `aggregateQuantities` calculan la diferencia de stock por producto al ajustar ítems
+      (`CONFIRMADO` descuenta, `RECIBIDO` suma).
+    - `PUT /api/orders/:id/items` acepta `REVISION_MANUAL`, `PENDIENTE_RECEPCION`,
+      `CONFIRMADO` y `RECIBIDO` (en `CANCELADO` -> 409). Recalcula ítems y total con precios
+      actuales de `ProductoCache`; en `CONFIRMADO`/`RECIBIDO` aplica el delta de stock en
+      `CProduct` vía API REST + `ProductoCache` en la misma transacción, valida stock
+      suficiente (409) y revierte si EspoCRM falla (502).
+    - `POST /api/orders/:id/cancel` acepta cualquier estado salvo `CANCELADO` (409):
+      `REVISION_MANUAL`/`PENDIENTE_RECEPCION` -> `CANCELADO` sin stock; `CONFIRMADO` devuelve
+      al stock lo vendido; `RECIBIDO` descuenta lo recibido (409 si no alcanza). Conserva
+      `Pedido`/`DetallePedido`/`LogMensaje` y agrega el motivo a `observaciones` sin pisar las
+      previas.
+    - Frontend: `HistoryView.jsx` en `/historial` (Sidebar) con tabla de todos los pedidos,
+      filtros por estado/tipo/búsqueda, modal de detalle, editor de ítems/notas con total en
+      vivo y aviso de impacto en stock, y cancelación con `ConfirmDialog`. `listOrders()` sin
+      estado trae todos los pedidos.
+    - Verificado: `npm test` (28 casos, 8 de `orderStockMath`), `npm run lint`, `npm run build`,
+      integración HTTP real contra MariaDB/EspoCRM (ajuste y cancelación en cada estado,
+      reversión/descuento de stock, 409 por stock insuficiente y por ya cancelado, 400/404,
+      logs/detalles conservados, limpieza total y stock restaurado) y flujo visual en navegador
+      (listado, detalle y modo ajuste sin errores de consola).
 
 ------------------------------------------------------------------
 FASE 3 — Módulo de Caja (POS)

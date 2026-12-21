@@ -55,8 +55,9 @@ export async function listProducts() {
   return items
 }
 
-export async function listOrders(status = 'REVISION_MANUAL') {
-  const { items } = await request(`/orders?status=${encodeURIComponent(status)}`)
+export async function listOrders(status) {
+  const query = status ? `?status=${encodeURIComponent(status)}` : ''
+  const { items } = await request(`/orders${query}`)
   return items
 }
 

@@ -96,7 +96,9 @@ async function getOrder(req, res) {
 
 /**
  * PUT /api/orders/:id/items
- * Reemplaza los ítems de un pedido en `REVISION_MANUAL` y recalcula el total.
+ * Reemplaza los ítems de un pedido no cancelado (`REVISION_MANUAL`,
+ * `PENDIENTE_RECEPCION`, `CONFIRMADO` o `RECIBIDO`) y recalcula el total.
+ * En `CONFIRMADO`/`RECIBIDO` aplica la diferencia de stock en EspoCRM.
  * Body: `{ items: [{ productId, quantity, detectedText? }], notes? }`.
  */
 async function updateItems(req, res) {
@@ -157,7 +159,8 @@ async function approve(req, res) {
 
 /**
  * POST /api/orders/:id/cancel
- * Descarta un pedido en `REVISION_MANUAL` marcándolo `CANCELADO`.
+ * Cancela un pedido en cualquier estado distinto de `CANCELADO`. Si ya tenía
+ * stock aplicado (`CONFIRMADO`/`RECIBIDO`), lo revierte vía API REST.
  * Body opcional: `{ reason }`.
  */
 async function cancel(req, res) {

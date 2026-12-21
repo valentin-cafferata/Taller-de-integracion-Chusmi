@@ -152,11 +152,11 @@ Todos los endpoints responden JSON con un sobre `{ ok: true, ... }`. Los errores
 | `GET` | `/api/products` | Lista productos desde `ProductoCache` (`?q=`, `?includeInactive=true`) |
 | `GET` | `/api/products/ean/:code` | Búsqueda rápida por EAN-13 (para la Caja) |
 | `POST` | `/api/products/sync` | Fuerza la sincronización `CProduct` -> `ProductoCache` |
-| `GET` | `/api/orders` | Lista pedidos (`?status=REVISION_MANUAL\|PENDIENTE_RECEPCION\|...`) |
+| `GET` | `/api/orders` | Lista pedidos; sin `?status` trae todos (historial) o filtra por `?status=REVISION_MANUAL\|PENDIENTE_RECEPCION\|CONFIRMADO\|RECIBIDO\|CANCELADO` |
 | `GET` | `/api/orders/:id` | Detalle del pedido: ítems, total, notas y mensaje original de WhatsApp |
-| `PUT` | `/api/orders/:id/items` | Edita ítems/notas de un pedido en `REVISION_MANUAL` y recalcula total |
+| `PUT` | `/api/orders/:id/items` | Ajusta ítems/notas de un pedido no cancelado (`REVISION_MANUAL`, `PENDIENTE_RECEPCION`, `CONFIRMADO`, `RECIBIDO`) y recalcula el total; en `CONFIRMADO`/`RECIBIDO` aplica la diferencia de stock en EspoCRM |
 | `POST` | `/api/orders/:id/approve` | Aprueba un pedido en `REVISION_MANUAL` (compra -> `PENDIENTE_RECEPCION`; venta mayorista -> `CONFIRMADO` + stock en EspoCRM) |
-| `POST` | `/api/orders/:id/cancel` | Descarta un pedido en `REVISION_MANUAL` marcándolo `CANCELADO` |
+| `POST` | `/api/orders/:id/cancel` | Cancela un pedido en cualquier estado salvo `CANCELADO`; devuelve stock si estaba `CONFIRMADO`, lo descuenta si estaba `RECIBIDO` (409 si no alcanza) y conserva el historial |
 | `POST` | `/api/orders/:id/receive` | Confirma la recepción total de una compra en `PENDIENTE_RECEPCION`: suma stock en EspoCRM vía API REST y la marca `RECIBIDO` |
 | `GET` | `/api/whatsapp/status` | Estado del escuchador de WhatsApp (Baileys) |
 | `GET` | `/api/whatsapp/qr` | QR actual como data URL (`null` si no hay QR disponible) |
@@ -220,7 +220,8 @@ Flujo recomendado: trabajar en `valen`/`lucas`, integrar en `desarrollo`. No pus
 - **Parser informal (Fase 2.2):** `orderParserService.js` (puro) interpreta productos por alias/nombre/EAN-13 y cantidades (dígitos, palabras, docena/media docena) contra `umbral_certeza`; `orderProcessingService.js` persiste `Pedido`/`DetallePedido`/`LogMensaje` en una transacción. Proveedor nítido → `PENDIENTE_RECEPCION`; ambiguo o `CLIENTE` → `REVISION_MANUAL`; sin producto ni cantidad → `IGNORADO`. Alias de prueba con `npm run seed:aliases`.
 - **Bandeja de Conciliación (Fase 2.3):** `ConciliationView.jsx` lista los pedidos `REVISION_MANUAL`, muestra el mensaje original, permite corregir producto/cantidad/notas y aprobar o descartar. Aprobar una compra la pasa a `PENDIENTE_RECEPCION`; aprobar una venta mayorista la confirma y descuenta stock en EspoCRM vía API REST (con reversión si falla); descartar la marca `CANCELADO` conservando el historial.
 - **Pedidos en Tránsito (Fase 2.4):** `TransitOrdersView.jsx` lista los pedidos `PENDIENTE_RECEPCION`, muestra el mensaje original y la mercadería con stock actual, y confirma la recepción total. Al confirmar suma las cantidades al stock en EspoCRM vía API REST y en `ProductoCache`, y marca el pedido `RECIBIDO`; si EspoCRM falla, revierte y no cambia el estado.
-- **Frontend:** las cuatro vistas de Fase 2 (WhatsApp, Whitelist, Conciliación y Pedidos en Tránsito) están conectadas a la API real.
-- **Próximo:** historial de pedidos con cancelación/ajuste y reversión de stock en EspoCRM; luego Caja POS (Fase 3).
+- **Historial de Pedidos (Fase 2.5):** `HistoryView.jsx` en `/historial` lista todos los pedidos con filtros por estado, tipo y búsqueda, muestra el detalle con mensaje original e ítems, permite ajustar ítems/notas con recálculo de total y cancelar cualquier pedido no cancelado. El ajuste de un `CONFIRMADO`/`RECIBIDO` y la cancelación de `CONFIRMADO`/`RECIBIDO` impactan el stock en EspoCRM vía API REST (con validación de stock y reversión si falla).
+- **Frontend:** las cinco vistas de Fase 2 (WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial) están conectadas a la API real.
+- **Próximo:** Caja POS (Fase 3).
 
 Detalle completo en `Roadmap.txt`.

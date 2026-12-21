@@ -1,7 +1,18 @@
 import { pool, query } from "../database/db.js";
 import { updateEspoRecord } from "./espocrmClient.js";
+import {
+  aggregateQuantities,
+  computeStockAdjustmentDeltas,
+} from "./orderStockMath.js";
 
 const EDITABLE_STATUS = "REVISION_MANUAL";
+const STOCK_AFFECTED_STATUSES = new Set(["CONFIRMADO", "RECIBIDO"]);
+const ADJUSTABLE_STATUSES = new Set([
+  "REVISION_MANUAL",
+  "PENDIENTE_RECEPCION",
+  "CONFIRMADO",
+  "RECIBIDO",
+]);
 const MAX_ITEMS = 100;
 const MAX_QUANTITY = 1_000_000;
 const MAX_DETECTED_TEXT_LEN = 255;
@@ -51,7 +62,8 @@ async function loadProductsByIds(executor, productIds, { lock = false } = {}) {
   const [rows] = await executor.query(
     `SELECT id_producto, nombre, precio_venta, stock_actual, activo
      FROM ProductoCache
-     WHERE id_producto IN (${placeholders})${lock ? " FOR UPDATE" : ""}`,
+     WHERE id_producto IN (${placeholders})
+     ORDER BY id_producto${lock ? " FOR UPDATE" : ""}`,
     uniqueIds
   );
 
@@ -59,10 +71,10 @@ async function loadProductsByIds(executor, productIds, { lock = false } = {}) {
 }
 
 /**
- * Valida ítems recibidos por la API (`[{ productId, quantity, detectedText? }]`)
- * y los resuelve contra `ProductoCache` activo. El precio siempre sale de la BD.
+ * Valida la forma de los ítems recibidos por la API
+ * (`[{ productId, quantity, detectedText? }]`) y los normaliza.
  */
-async function resolveSuppliedItems(conn, rawItems, { lockProducts = false } = {}) {
+function normalizeSuppliedItems(rawItems) {
   if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > MAX_ITEMS) {
     throw new OrderError(400, `El pedido debe tener entre 1 y ${MAX_ITEMS} ítems.`);
   }
@@ -98,13 +110,15 @@ async function resolveSuppliedItems(conn, rawItems, { lockProducts = false } = {
     normalized.push({ productId, quantity, detectedText: raw.detectedText });
   }
 
-  const productsById = await loadProductsByIds(
-    conn,
-    normalized.map((item) => item.productId),
-    { lock: lockProducts }
-  );
+  return normalized;
+}
 
-  const items = normalized.map((item) => {
+/**
+ * Resuelve ítems normalizados contra los productos ya cargados de
+ * `ProductoCache` (activos) y toma el precio de la BD, nunca del cliente.
+ */
+function mapSuppliedItems(productsById, normalized) {
+  return normalized.map((item) => {
     const product = productsById.get(item.productId);
     if (!product || !product.activo) {
       throw new OrderError(400, `Producto inválido o inactivo: ${item.productId}.`);
@@ -122,11 +136,24 @@ async function resolveSuppliedItems(conn, rawItems, { lockProducts = false } = {
       unitPrice: Number(product.precio_venta) || 0,
     };
   });
+}
 
+/**
+ * Valida ítems recibidos por la API (`[{ productId, quantity, detectedText? }]`)
+ * y los resuelve contra `ProductoCache` activo. El precio siempre sale de la BD.
+ */
+async function resolveSuppliedItems(conn, rawItems, { lockProducts = false } = {}) {
+  const normalized = normalizeSuppliedItems(rawItems);
+  const productsById = await loadProductsByIds(
+    conn,
+    normalized.map((item) => item.productId),
+    { lock: lockProducts }
+  );
+  const items = mapSuppliedItems(productsById, normalized);
   return { items, productsById };
 }
 
-async function resolveExistingItems(conn, pedidoId) {
+async function resolveExistingItems(conn, pedidoId, { requireActive = true } = {}) {
   const [rows] = await conn.query(
     `SELECT id_producto, texto_detectado, cantidad, precio_unitario
      FROM DetallePedido
@@ -154,7 +181,13 @@ async function resolveExistingItems(conn, pedidoId) {
 
   const items = rows.map((row) => {
     const product = productsById.get(row.id_producto);
-    if (!product || !product.activo) {
+    if (!product) {
+      throw new OrderError(
+        409,
+        `Producto del pedido no encontrado en la caché local: ${row.id_producto}.`
+      );
+    }
+    if (requireActive && !product.activo) {
       throw new OrderError(400, `Producto inválido o inactivo: ${row.id_producto}.`);
     }
 
@@ -252,27 +285,118 @@ export async function getOrderDetail(id) {
 }
 
 /**
- * Guarda cambios de ítems de un pedido en `REVISION_MANUAL`.
+ * Guarda cambios de ítems y notas de un pedido ajustable.
+ *
+ * - `REVISION_MANUAL` / `PENDIENTE_RECEPCION`: sin impacto en stock.
+ * - `CONFIRMADO` (venta mayorista) / `RECIBIDO` (compra): calcula el delta de
+ *   stock por producto contra el detalle previo, valida stock suficiente si
+ *   corresponde y lo aplica en EspoCRM vía API REST + `ProductoCache` dentro de
+ *   la misma transacción. Si EspoCRM falla, revierte lo ya aplicado.
+ * - `CANCELADO`: rechaza con 409.
+ *
  * Recalcula `monto_total` con los precios actuales de `ProductoCache`.
  */
 export async function updateOrderItems(id, rawItems, { notes } = {}) {
   const conn = await pool.getConnection();
+  let espoUpdates = [];
 
   try {
     await conn.beginTransaction();
 
     const [orders] = await conn.execute(
-      "SELECT id_pedido, estado FROM Pedido WHERE id_pedido = ? FOR UPDATE",
+      "SELECT id_pedido, tipo_orden, estado FROM Pedido WHERE id_pedido = ? FOR UPDATE",
       [id]
     );
     if (orders.length === 0) {
       throw new OrderError(404, "Pedido no encontrado.");
     }
-    if (orders[0].estado !== EDITABLE_STATUS) {
-      throw new OrderError(409, "Solo se pueden editar pedidos en revisión manual.");
+
+    const order = orders[0];
+    if (!ADJUSTABLE_STATUSES.has(order.estado)) {
+      throw new OrderError(
+        409,
+        `Solo se pueden ajustar pedidos no cancelados (estado actual: ${order.estado}).`
+      );
     }
 
-    const { items } = await resolveSuppliedItems(conn, rawItems);
+    let items;
+
+    if (STOCK_AFFECTED_STATUSES.has(order.estado)) {
+      if (order.estado === "CONFIRMADO" && order.tipo_orden !== "VENTA_MAYORISTA") {
+        throw new OrderError(
+          409,
+          `El estado ${order.estado} no corresponde a este tipo de pedido.`
+        );
+      }
+      if (order.estado === "RECIBIDO" && order.tipo_orden !== "COMPRA_PROVEEDOR") {
+        throw new OrderError(
+          409,
+          `El estado ${order.estado} no corresponde a este tipo de pedido.`
+        );
+      }
+
+      const normalized = normalizeSuppliedItems(rawItems);
+      const [oldRows] = await conn.query(
+        `SELECT id_producto, SUM(cantidad) AS cantidad
+         FROM DetallePedido
+         WHERE id_pedido = ?
+         GROUP BY id_producto`,
+        [id]
+      );
+      if (oldRows.some((row) => !row.id_producto)) {
+        throw new OrderError(
+          409,
+          "El pedido tiene ítems sin producto asociado; no se puede calcular el ajuste de stock."
+        );
+      }
+
+      const oldQuantities = new Map(
+        oldRows.map((row) => [row.id_producto, Number(row.cantidad) || 0])
+      );
+      const newQuantities = aggregateQuantities(normalized);
+      const productIds = [
+        ...new Set([
+          ...oldQuantities.keys(),
+          ...normalized.map((item) => item.productId),
+        ]),
+      ];
+      const productsById = await loadProductsByIds(conn, productIds, { lock: true });
+
+      for (const productId of oldQuantities.keys()) {
+        if (!productsById.has(productId)) {
+          throw new OrderError(
+            409,
+            `Producto del pedido no encontrado en la caché local: ${productId}.`
+          );
+        }
+      }
+
+      items = mapSuppliedItems(productsById, normalized);
+      const deltas = computeStockAdjustmentDeltas(
+        order.estado,
+        oldQuantities,
+        newQuantities
+      );
+
+      for (const [productId, delta] of deltas) {
+        if (delta < 0) {
+          const product = productsById.get(productId);
+          const stock = Number(product?.stock_actual) || 0;
+          if (stock + delta < 0) {
+            throw new OrderError(
+              409,
+              `Stock insuficiente para ajustar "${product?.nombre ?? productId}" (disponible ${stock}, ajuste ${delta}).`
+            );
+          }
+        }
+      }
+
+      await applyStockDeltas(conn, productsById, deltas, espoUpdates);
+    } else {
+      const resolved = await resolveSuppliedItems(conn, rawItems);
+      items = resolved.items;
+    }
+
     await replaceOrderItems(conn, id, items);
     const total = calculateTotal(items);
 
@@ -290,8 +414,12 @@ export async function updateOrderItems(id, rawItems, { notes } = {}) {
     }
 
     await conn.commit();
+    espoUpdates = [];
     return getOrderDetail(id);
   } catch (error) {
+    if (espoUpdates.length > 0) {
+      await restoreStockDeltas(espoUpdates);
+    }
     await conn.rollback().catch(() => {});
     throw error;
   } finally {
@@ -400,13 +528,7 @@ export async function approveOrder(id, { items: rawItems } = {}) {
     const total = calculateTotal(items);
 
     if (order.tipo_orden === "VENTA_MAYORISTA") {
-      const quantitiesByProduct = new Map();
-      for (const item of items) {
-        quantitiesByProduct.set(
-          item.productId,
-          (quantitiesByProduct.get(item.productId) ?? 0) + item.quantity
-        );
-      }
+      const quantitiesByProduct = aggregateQuantities(items);
 
       for (const [productId, quantity] of quantitiesByProduct) {
         const product = productsById.get(productId);
@@ -490,13 +612,7 @@ export async function receiveOrder(id) {
     }
 
     const { items, productsById } = await resolveExistingItems(conn, id);
-    const quantitiesByProduct = new Map();
-    for (const item of items) {
-      quantitiesByProduct.set(
-        item.productId,
-        (quantitiesByProduct.get(item.productId) ?? 0) + item.quantity
-      );
-    }
+    const quantitiesByProduct = aggregateQuantities(items);
 
     await applyStockDeltas(conn, productsById, quantitiesByProduct, espoUpdates);
 
@@ -520,29 +636,85 @@ export async function receiveOrder(id) {
 }
 
 /**
- * Descarta un pedido en `REVISION_MANUAL` marcándolo `CANCELADO`.
- * Conserva el historial y el `LogMensaje` asociado.
+ * Cancela un pedido en cualquier estado distinto de `CANCELADO`.
+ * - `REVISION_MANUAL` y `PENDIENTE_RECEPCION`: sin movimiento de stock.
+ * - `CONFIRMADO` (venta mayorista): devuelve al stock las cantidades vendidas.
+ * - `RECIBIDO` (compra a proveedor): descuenta del stock lo recibido; si no
+ *   alcanza, responde 409 sin cambios.
+ * Conserva el historial y el `LogMensaje`, y agrega el motivo a
+ * `observaciones` sin pisar las previas. Si EspoCRM falla al revertir el
+ * stock, deshace lo ya aplicado en EspoCRM y la transacción (`502`).
  */
 export async function cancelOrder(id, { reason } = {}) {
   const conn = await pool.getConnection();
+  let espoUpdates = [];
 
   try {
     await conn.beginTransaction();
 
     const [orders] = await conn.execute(
-      "SELECT id_pedido, estado, observaciones FROM Pedido WHERE id_pedido = ? FOR UPDATE",
+      `SELECT id_pedido, tipo_orden, estado, observaciones
+       FROM Pedido
+       WHERE id_pedido = ?
+       FOR UPDATE`,
       [id]
     );
     if (orders.length === 0) {
       throw new OrderError(404, "Pedido no encontrado.");
     }
-    if (orders[0].estado !== EDITABLE_STATUS) {
-      throw new OrderError(409, "Solo se pueden descartar pedidos en revisión manual.");
+
+    const order = orders[0];
+    if (order.estado === "CANCELADO") {
+      throw new OrderError(409, "El pedido ya está cancelado.");
     }
 
-    const currentNotes = String(orders[0].observaciones ?? "").trim();
+    if (STOCK_AFFECTED_STATUSES.has(order.estado)) {
+      if (order.estado === "CONFIRMADO" && order.tipo_orden !== "VENTA_MAYORISTA") {
+        throw new OrderError(
+          409,
+          `El estado ${order.estado} no corresponde a este tipo de pedido.`
+        );
+      }
+      if (order.estado === "RECIBIDO" && order.tipo_orden !== "COMPRA_PROVEEDOR") {
+        throw new OrderError(
+          409,
+          `El estado ${order.estado} no corresponde a este tipo de pedido.`
+        );
+      }
+
+      const { items, productsById } = await resolveExistingItems(conn, id, {
+        requireActive: false,
+      });
+      const quantitiesByProduct = aggregateQuantities(items);
+      // CONFIRMADO ya descontó stock -> se devuelve; RECIBIDO ya lo sumó -> se quita.
+      const sign = order.estado === "CONFIRMADO" ? 1 : -1;
+      const deltasByProduct = new Map(
+        [...quantitiesByProduct].map(([productId, quantity]) => [
+          productId,
+          sign * quantity,
+        ])
+      );
+
+      for (const [productId, delta] of deltasByProduct) {
+        if (delta < 0) {
+          const product = productsById.get(productId);
+          const stock = Number(product?.stock_actual) || 0;
+          if (stock + delta < 0) {
+            throw new OrderError(
+              409,
+              `Stock insuficiente para revertir la recepción de "${product?.nombre ?? productId}" (disponible ${stock}, necesario ${-delta}).`
+            );
+          }
+        }
+      }
+
+      await applyStockDeltas(conn, productsById, deltasByProduct, espoUpdates);
+    }
+
+    const currentNotes = String(order.observaciones ?? "").trim();
     const cancelReason = typeof reason === "string" ? reason.trim() : "";
-    const nextNotes = [currentNotes, cancelReason ? `Descarte: ${cancelReason}` : ""]
+    const label = order.estado === "REVISION_MANUAL" ? "Descarte" : "Cancelación";
+    const nextNotes = [currentNotes, cancelReason ? `${label}: ${cancelReason}` : ""]
       .filter(Boolean)
       .join(" | ");
 
@@ -552,8 +724,12 @@ export async function cancelOrder(id, { reason } = {}) {
     );
 
     await conn.commit();
+    espoUpdates = [];
     return getOrderDetail(id);
   } catch (error) {
+    if (espoUpdates.length > 0) {
+      await restoreStockDeltas(espoUpdates);
+    }
     await conn.rollback().catch(() => {});
     throw error;
   } finally {

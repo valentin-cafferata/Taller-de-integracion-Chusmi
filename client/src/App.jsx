@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import Sidebar, { MobileNav } from './components/Sidebar.jsx'
 import ConciliationView from './components/views/ConciliationView.jsx'
+import HistoryView from './components/views/HistoryView.jsx'
 import TransitOrdersView from './components/views/TransitOrdersView.jsx'
 import WhatsAppView from './components/views/WhatsAppView.jsx'
 import WhitelistView from './components/views/WhitelistView.jsx'
@@ -25,6 +26,11 @@ const VIEWS = {
     path: '/pedidos/',
     title: 'Pedidos en Tránsito',
     subtitle: 'Seguimiento de la mercadería pendiente de recepción.',
+  },
+  historial: {
+    path: '/historial/',
+    title: 'Historial de Pedidos',
+    subtitle: 'Consultá pedidos cerrados o cancelados, ajustá ítems y revertí stock.',
   },
 }
 
@@ -100,6 +106,10 @@ function App() {
             <Route
               path="/pedidos"
               element={<TransitOrdersView />}
+            />
+            <Route
+              path="/historial"
+              element={<HistoryView />}
             />
             <Route
               path="*"
