@@ -152,7 +152,25 @@ FASE 2 — MVP Módulo Escuchador (Front + Back conectados)
     `POST`/`PUT`/`DELETE /api/contacts`, validación y teléfono canónico en `server/`,
     escritura vía API REST a EspoCRM y UI de alta/edición/baja conectada.
 [x] Parser de lenguaje informal + AliasProducto + umbral de certeza (hecho 21/12/2026; ver bloque en FASE 1).
-[ ] Bandeja de Conciliación (estado REVISION_MANUAL para mensajes ambiguos).
+[x] Bandeja de Conciliación (21/12/2026):
+    - `server/src/services/orderWorkflowService.js` + `ordersController.js` + `ordersRoutes.js`:
+      `GET /api/orders?status=REVISION_MANUAL`, `GET /api/orders/:id`, `PUT /api/orders/:id/items`,
+      `POST /api/orders/:id/approve`, `POST /api/orders/:id/cancel`. DTOs en `apiMappers.js`
+      (`contact`, `orderType`, `status`, `total`, `items[]`, `message`).
+    - Edición de ítems solo en `REVISION_MANUAL`: producto activo y cantidad entera positiva;
+      precios salen de `ProductoCache` y se recalcula `monto_total`. Estados no editables -> 409.
+    - Aprobar `COMPRA_PROVEEDOR` -> `PENDIENTE_RECEPCION` (sin stock). Aprobar
+      `VENTA_MAYORISTA` -> `CONFIRMADO` descontando stock en `CProduct` vía API REST y
+      actualizando `ProductoCache` en la transacción; sin stock -> 409, EspoCRM caído -> 502
+      con reversión de lo ya descontado.
+    - Descartar -> `CANCELADO` conservando `Pedido`/`DetallePedido`/`LogMensaje` y agregando
+      el motivo a `observaciones` (sin pisar las previas).
+    - Frontend: `ConciliationView.jsx` en `/conciliacion` (Tailwind, modal con mensaje original,
+      ítems editables, total en vivo, notas y confirmaciones). `api.js` suma funciones de pedidos.
+    - Verificado: `npm test` (20 casos), `npm run lint`, `npm run build`, integración HTTP real
+      contra MariaDB/EspoCRM (proveedor, venta mayorista con descuento y reversión de stock,
+      descarte, errores 400/404/409) y flujo visual en navegador (editar/guardar, aprobar compra,
+      descartar venta), con limpieza total de filas de prueba y stock restaurado.
 [ ] Panel de Pedidos en Tránsito (PENDIENTE_RECEPCION -> Confirmar Recepción -> RECIBIDO + stock en EspoCRM).
 [ ] Historial de pedidos con cancelación/ajuste y reversión de stock en EspoCRM.
 

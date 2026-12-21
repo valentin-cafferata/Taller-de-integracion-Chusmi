@@ -78,3 +78,105 @@ export function toProductDto(row) {
     lastSyncedAt: toIsoString(row.ultima_sincronizacion),
   };
 }
+
+/**
+ * Fila de `DetallePedido` -> ítem del pedido en el contrato de la API.
+ *
+ * Equivalencias: `id_detalle`/`id_producto`/`texto_detectado`/`cantidad`/
+ * `precio_unitario` -> `id`/`productId`/`detectedText`/`quantity`/`unitPrice`.
+ * `subtotal` se calcula acá para que el cliente no repita la cuenta.
+ *
+ * @param {object} row Fila cruda de MariaDB.
+ * @returns {object|null}
+ */
+export function toOrderItemDto(row) {
+  if (!row) return null;
+
+  const quantity = toNumber(row.cantidad);
+  const unitPrice = toNumber(row.precio_unitario);
+
+  return {
+    id: row.id_detalle,
+    productId: row.id_producto,
+    productName: row.producto_nombre ?? null,
+    detectedText: row.texto_detectado ?? null,
+    quantity,
+    unitPrice,
+    subtotal:
+      quantity !== null && unitPrice !== null
+        ? Number((quantity * unitPrice).toFixed(2))
+        : null,
+  };
+}
+
+/**
+ * Fila resumen de `Pedido` -> pedido del contrato de la API.
+ *
+ * Equivalencias: `id_pedido`/`tipo_orden`/`estado`/`monto_total`/`observaciones`/
+ * `fecha_creacion` -> `id`/`orderType`/`status`/`total`/`notes`/`createdAt`.
+ * El contacto se expone anidado (`contact`) para no mezclar sus campos con los
+ * del pedido. Los enums (`COMPRA_PROVEEDOR`, `REVISION_MANUAL`, ...) se mantienen
+ * en español porque son términos del dominio.
+ *
+ * @param {object} row Fila cruda de MariaDB con los alias de `ORDER_SUMMARY_SELECT`.
+ * @returns {object|null}
+ */
+export function toOrderSummaryDto(row) {
+  if (!row) return null;
+
+  return {
+    id: row.id_pedido,
+    contact: {
+      id: row.id_contacto,
+      name: row.contacto_nombre ?? null,
+      phoneWA: row.contacto_telefono_wa ?? null,
+    },
+    orderType: row.tipo_orden,
+    status: row.estado,
+    total: toNumber(row.monto_total),
+    notes: row.observaciones ?? null,
+    itemsCount: toNumber(row.items_count) ?? 0,
+    syncedToCrm: Boolean(row.sincronizado_crm),
+    crmId: row.id_crm ?? null,
+    createdAt: toIsoString(row.fecha_creacion),
+    updatedAt: toIsoString(row.fecha_actualizacion),
+  };
+}
+
+/**
+ * Fila de `LogMensaje` -> mensaje original asociado al pedido.
+ *
+ * @param {object} row Fila cruda de MariaDB.
+ * @returns {object|null}
+ */
+export function toOrderMessageDto(row) {
+  if (!row) return null;
+
+  return {
+    id: row.id_log,
+    waMessageId: row.wa_message_id ?? null,
+    senderPhone: row.telefono_remitente,
+    rawText: row.texto_raw,
+    status: row.estado,
+    detail: row.detalle_error ?? null,
+    createdAt: toIsoString(row.fecha_hora),
+  };
+}
+
+/**
+ * Detalle completo de un pedido: resumen + ítems + mensaje original.
+ *
+ * @param {{ orderRow: object, itemsRows?: object[], messageRow?: object|null }} detail
+ * @returns {object|null}
+ */
+export function toOrderDetailDto(detail = {}) {
+  const { orderRow, itemsRows = [], messageRow = null } = detail ?? {};
+  const summary = toOrderSummaryDto(orderRow);
+  if (!summary) return null;
+
+  return {
+    ...summary,
+    items: itemsRows.map(toOrderItemDto),
+    message: toOrderMessageDto(messageRow),
+  };
+}

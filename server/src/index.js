@@ -10,6 +10,7 @@ import { startWhatsApp, stopWhatsApp } from "./services/whatsappService.js";
 import healthRoutes from "./routes/healthRoutes.js";
 import contactsRoutes from "./routes/contactsRoutes.js";
 import productsRoutes from "./routes/productsRoutes.js";
+import ordersRoutes from "./routes/ordersRoutes.js";
 import whatsappRoutes from "./routes/whatsappRoutes.js";
 
 const PORT = env.port;
@@ -23,6 +24,7 @@ export function createApp() {
   app.use("/api/health", healthRoutes);
   app.use("/api/contacts", contactsRoutes);
   app.use("/api/products", productsRoutes);
+  app.use("/api/orders", ordersRoutes);
   app.use("/api/whatsapp", whatsappRoutes);
 
   app.use((req, res) => {

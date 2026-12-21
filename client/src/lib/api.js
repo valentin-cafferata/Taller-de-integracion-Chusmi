@@ -50,6 +50,46 @@ export function syncContacts() {
   return request('/contacts/sync', { method: 'POST' })
 }
 
+export async function listProducts() {
+  const { items } = await request('/products')
+  return items
+}
+
+export async function listOrders(status = 'REVISION_MANUAL') {
+  const { items } = await request(`/orders?status=${encodeURIComponent(status)}`)
+  return items
+}
+
+export async function getOrder(id) {
+  const { item } = await request(`/orders/${encodeURIComponent(id)}`)
+  return item
+}
+
+export function updateOrderItems(id, items, notes) {
+  const body = { items }
+  if (notes !== undefined) body.notes = notes
+  return request(`/orders/${encodeURIComponent(id)}/items`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  })
+}
+
+export function approveOrder(id, items) {
+  const body = items === undefined ? {} : { items }
+  return request(`/orders/${encodeURIComponent(id)}/approve`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function cancelOrder(id, reason) {
+  const body = reason === undefined ? {} : { reason }
+  return request(`/orders/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
 export function getWhatsAppStatus() {
   return request('/whatsapp/status')
 }

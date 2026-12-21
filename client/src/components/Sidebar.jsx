@@ -113,8 +113,8 @@ export default function Sidebar({ activeView, onNavigate }) {
       </nav>
 
       <div className="border-t border-slate-200 p-4">
-        <p className="text-xs font-medium text-slate-500">Fase 2 · Datos mock</p>
-        <p className="mt-1 text-xs text-slate-400">Sin conexión a EspoCRM</p>
+        <p className="text-xs font-medium text-slate-500">Fase 2 · Escuchador</p>
+        <p className="mt-1 text-xs text-slate-400">Conectado a MariaDB y EspoCRM</p>
       </div>
     </aside>
   )

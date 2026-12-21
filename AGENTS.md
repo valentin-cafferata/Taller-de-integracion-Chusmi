@@ -76,3 +76,13 @@ Decisiones asociadas:
 - **Estados:** proveedor nítido → `Pedido.estado = PENDIENTE_RECEPCION` y `LogMensaje.estado = PROCESADO`; dato dudoso o contacto `CLIENTE` (`VENTA_MAYORISTA`) → `Pedido.estado = REVISION_MANUAL` y `LogMensaje.estado = REVISION_MANUAL`; mensaje sin productos ni cantidades → `LogMensaje.estado = IGNORADO` sin `Pedido`.
 - **Stock:** el parser 2.2 no modifica `ProductoCache` ni llama a EspoCRM. La aprobación/recepción y el impacto de stock quedan para Bandeja de Conciliación y Pedidos en Tránsito.
 - **Alias:** `npm run seed:aliases` carga el diccionario de prueba de forma idempotente. Evitar alias genéricos compartidos (por ejemplo `malbec`) porque el parser los marca ambiguos a propósito.
+
+## Bandeja de Conciliación (2.3)
+
+- **Servicio:** `server/src/services/orderWorkflowService.js` concentra listado, detalle, edición de ítems, aprobación y descarte; los controladores solo validan HTTP y traducen con `apiMappers.js`.
+- **Endpoints:** `GET /api/orders?status=REVISION_MANUAL`, `GET /api/orders/:id`, `PUT /api/orders/:id/items`, `POST /api/orders/:id/approve`, `POST /api/orders/:id/cancel`. El detalle incluye `items` y el último `LogMensaje` asociado (`message`).
+- **Estados editables:** solo pedidos en `REVISION_MANUAL` aceptan edición, aprobación o descarte; cualquier otro estado responde `409`. Un pedido inexistente responde `404`.
+- **Edición:** reemplaza `DetallePedido` y recalcula `monto_total` con los precios actuales de `ProductoCache` (nunca se confía en un precio enviado por el cliente). Cantidad entera positiva; producto activo obligatorio.
+- **Aprobación:** `COMPRA_PROVEEDOR` → `PENDIENTE_RECEPCION` sin tocar stock. `VENTA_MAYORISTA` → `CONFIRMADO` descontando stock en `CProduct` vía API REST y reflejándolo en `ProductoCache` dentro de la misma transacción. Si falta stock (`409`) o EspoCRM falla (`502`), no se aprueba y se revierte el stock ya descontado.
+- **Descarte:** marca `CANCELADO`, conserva `Pedido`, `DetallePedido` y `LogMensaje`, y agrega el motivo a `observaciones` sin pisar las observaciones previas.
+- **UI:** `client/src/components/views/ConciliationView.jsx` en la ruta `/conciliacion`, con modal para editar ítems, notas, total en vivo y confirmaciones de aprobar/descartar. Solo Tailwind.

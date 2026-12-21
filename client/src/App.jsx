@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import Sidebar, { MobileNav } from './components/Sidebar.jsx'
+import ConciliationView from './components/views/ConciliationView.jsx'
 import PlaceholderView from './components/views/PlaceholderView.jsx'
 import WhatsAppView from './components/views/WhatsAppView.jsx'
 import WhitelistView from './components/views/WhitelistView.jsx'
@@ -66,7 +67,7 @@ function App() {
         <main className="flex-1 p-4 md:p-8">
           <header className="mb-6">
             <p className="text-xs font-semibold uppercase tracking-wider text-violet-600">
-              Fase 2 · Datos mock
+              Fase 2 · Escuchador y pedidos
             </p>
             <h1 className="mt-1 text-2xl font-semibold text-slate-900 md:text-3xl">
               {current.title}
@@ -94,13 +95,7 @@ function App() {
             />
             <Route
               path="/conciliacion"
-              element={
-                <PlaceholderView
-                  title="Bandeja de Conciliación"
-                  description="Acá van a aparecer los pedidos con estado REVISIÓN MANUAL para aprobar o corregir."
-                  phase="Fase 3"
-                />
-              }
+              element={<ConciliationView />}
             />
             <Route
               path="/pedidos"

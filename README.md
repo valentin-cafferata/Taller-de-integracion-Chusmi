@@ -144,11 +144,19 @@ Todos los endpoints responden JSON con un sobre `{ ok: true, ... }`. Los errores
 |---|---|---|
 | `GET` | `/api/health` | Estado de MariaDB y EspoCRM |
 | `GET` | `/api/contacts` | Lista contactos desde `ContactoCache` (`?q=`, `?type=PROVEEDOR\|CLIENTE`, `?inWhitelist=true\|false`, `?includeInactive=true`) |
+| `POST` | `/api/contacts` | Crea un contacto en EspoCRM vía API REST y refresca `ContactoCache` |
+| `PUT` | `/api/contacts/:id` | Edita un contacto en EspoCRM y refresca `ContactoCache` |
+| `DELETE` | `/api/contacts/:id` | Baja lógica en EspoCRM y desactivación local (conserva trazabilidad) |
 | `POST` | `/api/contacts/sync` | Fuerza la sincronización `CContact` -> `ContactoCache` |
 | `PATCH` | `/api/contacts/:id/whitelist` | Activa/desactiva `inWhitelist` en EspoCRM y en la caché (body: `{ "inWhitelist": true }`) |
 | `GET` | `/api/products` | Lista productos desde `ProductoCache` (`?q=`, `?includeInactive=true`) |
 | `GET` | `/api/products/ean/:code` | Búsqueda rápida por EAN-13 (para la Caja) |
 | `POST` | `/api/products/sync` | Fuerza la sincronización `CProduct` -> `ProductoCache` |
+| `GET` | `/api/orders` | Lista pedidos (`?status=REVISION_MANUAL\|PENDIENTE_RECEPCION\|...`) |
+| `GET` | `/api/orders/:id` | Detalle del pedido: ítems, total, notas y mensaje original de WhatsApp |
+| `PUT` | `/api/orders/:id/items` | Edita ítems/notas de un pedido en `REVISION_MANUAL` y recalcula total |
+| `POST` | `/api/orders/:id/approve` | Aprueba un pedido en `REVISION_MANUAL` (compra -> `PENDIENTE_RECEPCION`; venta mayorista -> `CONFIRMADO` + stock en EspoCRM) |
+| `POST` | `/api/orders/:id/cancel` | Descarta un pedido en `REVISION_MANUAL` marcándolo `CANCELADO` |
 | `GET` | `/api/whatsapp/status` | Estado del escuchador de WhatsApp (Baileys) |
 | `GET` | `/api/whatsapp/qr` | QR actual como data URL (`null` si no hay QR disponible) |
 | `POST` | `/api/whatsapp/start` | Inicia el escuchador (requiere `WHATSAPP_ENABLED=true`) |
@@ -208,8 +216,9 @@ Flujo recomendado: trabajar en `valen`/`lucas`, integrar en `desarrollo`. No pus
 
 - **Fase 0 (infraestructura y CRM):** completa.
 - **Backend:** Express + MariaDB + sincronización con EspoCRM + servicio y rutas de WhatsApp (`start`/`stop`/`status`/`qr`).
-- **Parser informal (Fase 2.2):** `orderParserService.js` (puro) interpreta productos por alias/nombre/EAN-13 y cantidades (dígitos, palabras, docena/media docena) contra `umbral_certeza`; `orderProcessingService.js` persiste `Pedido`/`DetallePedido`/`LogMensaje` en una transacción. Proveedor nítido → `PENDIENTE_RECEPCION`; ambiguo o `CLIENTE` → `REVISION_MANUAL`; sin producto ni cantidad → `IGNORADO`. Alias de prueba con `npm run seed:aliases`. No modifica stock ni EspoCRM todavía.
-- **Frontend:** Whitelist y WhatsApp conectados a la API real; Conciliación y Pedidos todavía en placeholder.
-- **Próximo:** Bandeja de Conciliación (`REVISION_MANUAL`), Pedidos en Tránsito (`PENDIENTE_RECEPCION` → `RECIBIDO` + stock vía API REST) e historial con cancelación/ajuste.
+- **Parser informal (Fase 2.2):** `orderParserService.js` (puro) interpreta productos por alias/nombre/EAN-13 y cantidades (dígitos, palabras, docena/media docena) contra `umbral_certeza`; `orderProcessingService.js` persiste `Pedido`/`DetallePedido`/`LogMensaje` en una transacción. Proveedor nítido → `PENDIENTE_RECEPCION`; ambiguo o `CLIENTE` → `REVISION_MANUAL`; sin producto ni cantidad → `IGNORADO`. Alias de prueba con `npm run seed:aliases`.
+- **Bandeja de Conciliación (Fase 2.3):** `ConciliationView.jsx` lista los pedidos `REVISION_MANUAL`, muestra el mensaje original, permite corregir producto/cantidad/notas y aprobar o descartar. Aprobar una compra la pasa a `PENDIENTE_RECEPCION`; aprobar una venta mayorista la confirma y descuenta stock en EspoCRM vía API REST (con reversión si falla); descartar la marca `CANCELADO` conservando el historial.
+- **Frontend:** Whitelist, WhatsApp y Bandeja de Conciliación conectados a la API real; Pedidos en Tránsito sigue en placeholder.
+- **Próximo:** Pedidos en Tránsito (`PENDIENTE_RECEPCION` → `RECIBIDO` + stock vía API REST) e historial con cancelación/ajuste.
 
 Detalle completo en `Roadmap.txt`.
