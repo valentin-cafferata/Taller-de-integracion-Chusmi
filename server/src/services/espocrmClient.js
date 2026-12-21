@@ -103,6 +103,36 @@ export async function fetchAllEspoRecords(entityName, options = {}) {
 }
 
 /**
+ * Crea un registro en EspoCRM mediante `POST /{entityName}`.
+ * Devuelve el registro creado (con su `id` asignado por EspoCRM).
+ */
+export async function createEspoRecord(entityName, payload, options = {}) {
+  const { baseUrl, headers, timeoutMs } = getEspoConfig(options);
+  const url = `${baseUrl}/${entityName}`;
+
+  const res = await espoFetch(
+    url,
+    {
+      method: "POST",
+      headers,
+      timeoutMs,
+      body: JSON.stringify(payload),
+    },
+    `POST ${entityName}`
+  );
+
+  if (!res.ok) {
+    const err = new Error(
+      `Error al crear ${entityName} en EspoCRM: ${res.status} ${await res.text()}`
+    );
+    err.httpStatus = res.status;
+    throw err;
+  }
+
+  return res.json();
+}
+
+/**
  * Actualiza un registro en EspoCRM mediante `PUT /{entityName}/{id}`.
  */
 export async function updateEspoRecord(entityName, id, payload, options = {}) {

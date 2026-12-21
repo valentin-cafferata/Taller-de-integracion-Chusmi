@@ -1,7 +1,7 @@
 ROADMAP Y PENDIENTES — TALLER ESCUCHADOR CHUSMI (VINOTECA SAKURA)
 ==================================================================
 
-ESTADO ACTUAL (actualizado al 16/12/2026)
+ESTADO ACTUAL (actualizado al 21/12/2026)
 ------------------------------------------
 INFRAESTRUCTURA
 [x] docker-compose con MariaDB (puerto 3306 expuesto), EspoCRM (8080) y espocrm-daemon.
@@ -14,6 +14,9 @@ ESPOCRM
 [x] Hook BeforeSave `UniquePhoneWA`: normaliza phoneWA a dígitos y rechaza duplicados (409) e inválidos (400).
 [x] Limpiar `salePriceConverted` del layout List de CProduct (hecho en `e5dd98b`).
     Queda la etiqueta en `i18n/en_US/CProduct.json`, inofensiva.
+[x] Datos de prueba (21/12/2026): 10 productos cargados en `CProduct` vía API y
+    sincronizados a `ProductoCache` con `npm run seed:products` (idempotente, EAN-13
+    con dígito verificador válido). Teléfono "lucas" corregido a `5493435438852`.
 
 BACKEND (server/)
 [x] Migrado a ESM ("type": "module") y Node >= 20. Config centralizada en `src/config/env.js`.
@@ -68,17 +71,20 @@ PRÓXIMA SESIÓN (16/12/2026) — FASE 1: BAILEYS / WHATSAPP
        explícitas; `env.whatsapp.enabled` (default false) y `env.whatsapp.authDir`.
        Ya conectado al arranque/cierre de `server/src/index.js`.
 [x] 2. QR en consola (ASCII con `qrcode`) y como data URL para `getQr()`/`qrAvailable`.
-[x] 3. Reconexión con `DisconnectReason` y backoff exponencial (2s..30s); no reconecta en
-       `loggedOut` (pide borrar sesión y re-vincular). `getStatus()` expone el estado real.
-       Falta: prueba real escaneando QR con número de prueba y prueba de reconexión.
+[x] 3. Reconexión con `DisconnectReason` y backoff exponencial (2s..30s); si llega
+       `loggedOut`, el server borra `server/auth/` y genera un QR nuevo automáticamente
+       (commit `83fd23a`; `nodemon` ignora `auth/` para no cortar la sesión).
+       `getStatus()` expone el estado real. Probado en real: vinculación y relink.
 [x] 4. Escuchar `messages.upsert`, ignorar mensajes propios/grupos/estados/canales y filtrar
        por whitelist (`ContactoCache.en_whitelist` y `activo`) en
        `server/src/services/messageListenerService.js` (incluye manejo de `@lid`/`remoteJidAlt`
-       y extracción de texto con desenvoltura de ephemeral/viewOnce). Falta prueba real.
+       y extracción de texto con desenvoltura de ephemeral/viewOnce).
+       Probado en real con mensajes del contacto de prueba.
 [x] 5. Registrar en `LogMensaje` los mensajes aceptados por whitelist (como `REVISION_MANUAL`
        con `detalle_error = "Parser pendiente (Fase 2)"`) en
        `server/src/services/messageLogService.js`, con deduplicación por `wa_message_id`.
-       Ignorados y media sin texto no se persisten. Falta prueba real contra MariaDB.
+       Ignorados y media sin texto no se persisten.
+       Probado en real: 3 filas en `LogMensaje` con estado `REVISION_MANUAL` (18/12/2026).
 [x] 6. Endpoints mínimos de Fase 1: `/api/whatsapp/{status,qr,start,stop}` y arranque/cierre
        en `server/src/index.js`. `WHATSAPP_ENABLED` y `WHATSAPP_AUTH_DIR` documentados en
        `server/.env.example` y `README.md`.
@@ -145,13 +151,15 @@ FASE 5 — Pruebas reales y Despliegue final
 [ ] Seeders completos (vinos/EAN-13/contactos) y ampliar el README con la guía de despliegue.
 
 ------------------------------------------------------------------
-ESTADO DE RAMAS (16/12/2026)
+ESTADO DE RAMAS (21/12/2026)
 ------------------------------------------------------------------
-- main: estructura inicial del repositorio.
-- desarrollo: rama de integración. Backend + frontend + docs.
+- main: estructura inicial del repositorio; alineada con el resto.
+- desarrollo: rama de integración. Backend + frontend + docs + Fase 1 Baileys.
 - valen: rama de trabajo de Valentín; al día con desarrollo.
-- lucas: rama de Lucas; al día con desarrollo (incluye su fix de `min-w-160` y React Router).
-- Al cierre del 16/12/2026 las tres ramas apuntaban al mismo commit: `3aa8354`.
+- lucas: rama de trabajo de Lucas; al día con desarrollo (incluye relink automático `83fd23a`,
+  seeder de productos y este roadmap).
+- Al cierre del 21/12/2026 las cuatro ramas (`main`, `desarrollo`, `valen`, `lucas`)
+  quedaron apuntando al mismo commit (fast-forward de `lucas` al resto).
 - Regla: features -> valen/lucas; integración -> desarrollo. No pushear a la rama personal de otro sin acordar.
 
 ------------------------------------------------------------------
@@ -167,3 +175,5 @@ NOTAS PARA EL EQUIPO (al hacer git pull)
   y Vite lo proxea desde `/api`. Para probar en local: levantar `server/` (`npm run dev`).
 - La vista de WhatsApp ya consulta `/api/whatsapp/*`; por defecto `WHATSAPP_ENABLED=false`,
   así que para vincular un número de prueba hay que habilitarla en `server/.env`.
+- Productos de prueba: con Docker levantado, correr `npm run seed:products` en `server/`
+  (carga 10 vinos en `CProduct` vía API y sincroniza `ProductoCache`; se puede repetir).
