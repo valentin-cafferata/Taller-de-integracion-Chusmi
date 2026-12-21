@@ -66,3 +66,13 @@ Decisiones asociadas:
 - El hook de EspoCRM **no** valida que sea móvil ni argentino; eso es aceptable: un número no-móvil simplemente nunca recibirá WhatsApp.
 - Cuidado con el `9` argentino: un móvil es `+54 9 …`. Tanto el cliente como el servidor normalizan variantes sin `54` (ej. `93434298668`) a `5493434298668` al cargar; no se "adivina" al sincronizar.
 - `toCanonicalPhone` en `client/src/lib/validation.js` devuelve solo dígitos canónicos (sin `+`), no el formato internacional con `+` (el viejo `normalizePhone` eliminado contradecía la forma canónica).
+
+## Parser de pedidos por WhatsApp (2.2)
+
+- **Módulo puro:** `server/src/services/orderParserService.js` no toca la base ni EspoCRM; recibe texto + `contactType` + catálogo local (`ProductoCache` activo y `AliasProducto`).
+- **Persistencia:** `server/src/services/orderProcessingService.js` reemplaza el log directo de mensajes aceptados (lo invoca `whatsappService` como `onResult`), deduplica por `wa_message_id` y guarda `Pedido` + `DetallePedido` + `LogMensaje` en una transacción.
+- **Coincidencias:** alias explícitos (con su `umbral_certeza`), nombre completo, nombre sin volumen (`750 ml`) y EAN-13. Scores: frase exacta `1.00`, mismas palabras en otro orden `0.95`, error de tipeo leve `0.85`; se acepta si `score >= umbral_certeza`. Empate entre productos distintos = ambiguo.
+- **Cantidades:** dígitos, números en palabras, `docena` = 12 y `media docena` = 6. `caja` / `cajón` / `pack` no asumen equivalencia en botellas: derivan a revisión manual.
+- **Estados:** proveedor nítido → `Pedido.estado = PENDIENTE_RECEPCION` y `LogMensaje.estado = PROCESADO`; dato dudoso o contacto `CLIENTE` (`VENTA_MAYORISTA`) → `Pedido.estado = REVISION_MANUAL` y `LogMensaje.estado = REVISION_MANUAL`; mensaje sin productos ni cantidades → `LogMensaje.estado = IGNORADO` sin `Pedido`.
+- **Stock:** el parser 2.2 no modifica `ProductoCache` ni llama a EspoCRM. La aprobación/recepción y el impacto de stock quedan para Bandeja de Conciliación y Pedidos en Tránsito.
+- **Alias:** `npm run seed:aliases` carga el diccionario de prueba de forma idempotente. Evitar alias genéricos compartidos (por ejemplo `malbec`) porque el parser los marca ambiguos a propósito.

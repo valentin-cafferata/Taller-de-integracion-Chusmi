@@ -77,12 +77,21 @@ docker exec -i espocrm-mariadb mariadb -uroot -prootpassword < server/src/databa
 
 Crea la base `sakura_middleware` con: `ProductoCache`, `ContactoCache`, `AliasProducto`, `Pedido`, `DetallePedido`, `LogMensaje`, `TurnoCaja`, `VentaPOS`, `DetalleVenta` y `ColaSincronizacion`.
 
+Los alias del parser (`AliasProducto`) se cargan después de tener productos en la caché local:
+
+```bash
+cd server
+npm run seed:products   # crea/actualiza los 10 vinos de prueba en EspoCRM y sincroniza la caché
+npm run seed:aliases    # carga/actualiza los alias de esos vinos (idempotente)
+```
+
 ### 3. Backend
 
 ```bash
 cd server
 npm ci
 cp .env.example .env   # completar ESPOCRM_API_KEY
+npm test               # tests del parser (node --test)
 npm start              # o: npm run dev
 ```
 
@@ -199,7 +208,8 @@ Flujo recomendado: trabajar en `valen`/`lucas`, integrar en `desarrollo`. No pus
 
 - **Fase 0 (infraestructura y CRM):** completa.
 - **Backend:** Express + MariaDB + sincronización con EspoCRM + servicio y rutas de WhatsApp (`start`/`stop`/`status`/`qr`).
+- **Parser informal (Fase 2.2):** `orderParserService.js` (puro) interpreta productos por alias/nombre/EAN-13 y cantidades (dígitos, palabras, docena/media docena) contra `umbral_certeza`; `orderProcessingService.js` persiste `Pedido`/`DetallePedido`/`LogMensaje` en una transacción. Proveedor nítido → `PENDIENTE_RECEPCION`; ambiguo o `CLIENTE` → `REVISION_MANUAL`; sin producto ni cantidad → `IGNORADO`. Alias de prueba con `npm run seed:aliases`. No modifica stock ni EspoCRM todavía.
 - **Frontend:** Whitelist y WhatsApp conectados a la API real; Conciliación y Pedidos todavía en placeholder.
-- **Próximo:** Fase 1 pasos 4 y 5 (escuchar `messages.upsert`, filtro whitelist y `LogMensaje`) y prueba real escaneando el QR.
+- **Próximo:** Bandeja de Conciliación (`REVISION_MANUAL`), Pedidos en Tránsito (`PENDIENTE_RECEPCION` → `RECIBIDO` + stock vía API REST) e historial con cancelación/ajuste.
 
 Detalle completo en `Roadmap.txt`.

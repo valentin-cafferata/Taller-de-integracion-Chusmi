@@ -11,7 +11,7 @@ import QRCode from "qrcode";
 
 import { env } from "../config/env.js";
 import { handleMessagesUpsert } from "./messageListenerService.js";
-import { recordMessageLog } from "./messageLogService.js";
+import { processAcceptedMessage } from "./orderProcessingService.js";
 
 // Baileys es muy verboso (loguea cada evento, clave y grupo). Silenciamos su
 // logger y logueamos nosotros solo lo relevante.
@@ -143,7 +143,7 @@ async function startInternal() {
     });
 
     sock.ev.on("messages.upsert", (event) => {
-      handleMessagesUpsert(event, { onResult: recordMessageLog }).catch((err) => {
+      handleMessagesUpsert(event, { onResult: processAcceptedMessage }).catch((err) => {
         console.warn(
           "[WhatsApp] Error procesando messages.upsert:",
           err?.message ?? err

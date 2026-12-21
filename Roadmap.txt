@@ -98,6 +98,24 @@ PRÓXIMA SESIÓN (16/12/2026) — FASE 1: BAILEYS / WHATSAPP
 [x] 6. Endpoints mínimos de Fase 1: `/api/whatsapp/{status,qr,start,stop}` y arranque/cierre
        en `server/src/index.js`. `WHATSAPP_ENABLED` y `WHATSAPP_AUTH_DIR` documentados en
        `server/.env.example` y `README.md`.
+[x] 2.2 Parser de lenguaje informal + AliasProducto + umbral de certeza (21/12/2026):
+       - `server/src/services/orderParserService.js` (puro): normaliza texto (minúsculas, sin
+         acentos ni signos), separa ítems y detecta productos por alias, nombre completo/core
+         (sin `750 ml`) y EAN-13. Confianza: frase exacta `1.00`, mismas palabras en otro orden
+         `0.95`, typo leve `0.85`; se acepta si `score >= umbral_certeza` del alias. Empate
+         entre productos distintos = ambiguo.
+       - Cantidades: dígitos, palabras, `docena` (12) y `media docena` (6); `caja`/`cajón`/`pack`
+         no asumen equivalencia y derivan a revisión manual.
+       - `orderProcessingService.js` reemplaza el log directo como `onResult` del escuchador:
+         deduplica por `wa_message_id` y persiste en una transacción `Pedido` + `DetallePedido`
+         + `LogMensaje`. Proveedor nítido -> `PEDIDO` `PENDIENTE_RECEPCION` (`LogMensaje`
+         `PROCESADO`); dudoso o contacto `CLIENTE` (`VENTA_MAYORISTA`) -> `Pedido` y
+         `LogMensaje` `REVISION_MANUAL`; sin producto ni cantidad -> `LogMensaje` `IGNORADO`
+         sin `Pedido`. No modifica stock ni llama a EspoCRM.
+       - `server/scripts/seedAliases.js` + `npm run seed:aliases`: 32 alias idempotentes para
+         los 10 vinos de prueba (sin alias genéricos como "malbec").
+       - Tests: `npm test` (`node --test test/*.test.js`), 16 casos del parser. Integración
+         verificada contra MariaDB con limpieza de filas de prueba (Pedido/Detalle/Log).
 
 ------------------------------------------------------------------
 COSAS QUE NO NOS PODEMOS OLVIDAR
@@ -133,7 +151,7 @@ FASE 2 — MVP Módulo Escuchador (Front + Back conectados)
 [x] ABM de Whitelist contra la API real (ContactoCache sincronizado con EspoCRM):
     `POST`/`PUT`/`DELETE /api/contacts`, validación y teléfono canónico en `server/`,
     escritura vía API REST a EspoCRM y UI de alta/edición/baja conectada.
-[ ] Parser de lenguaje informal + AliasProducto + umbral de certeza.
+[x] Parser de lenguaje informal + AliasProducto + umbral de certeza (hecho 21/12/2026; ver bloque en FASE 1).
 [ ] Bandeja de Conciliación (estado REVISION_MANUAL para mensajes ambiguos).
 [ ] Panel de Pedidos en Tránsito (PENDIENTE_RECEPCION -> Confirmar Recepción -> RECIBIDO + stock en EspoCRM).
 [ ] Historial de pedidos con cancelación/ajuste y reversión de stock en EspoCRM.
@@ -189,3 +207,7 @@ NOTAS PARA EL EQUIPO (al hacer git pull)
   así que para vincular un número de prueba hay que habilitarla en `server/.env`.
 - Productos de prueba: con Docker levantado, correr `npm run seed:products` en `server/`
   (carga 10 vinos en `CProduct` vía API y sincroniza `ProductoCache`; se puede repetir).
+- Alias de prueba del parser: después de `seed:products`, correr `npm run seed:aliases` en
+  `server/` (idempotente; 32 alias para los 10 vinos).
+- Tests del parser: `npm test` en `server/` (usa `node --test test/*.test.js`; no ejecuta
+  `server/test-crm.js`, que modifica stock real en EspoCRM).

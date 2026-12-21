@@ -1,11 +1,6 @@
 import { query } from "../database/db.js";
 
-const DEFAULT_PENDING_STATUS = "REVISION_MANUAL";
-const DEFAULT_PENDING_DETAIL = "Parser pendiente (Fase 2)";
-
 const MAX_WA_MESSAGE_ID_LEN = 128;
-const MAX_PHONE_LEN = 32;
-const MAX_DETAIL_LEN = 255;
 
 function truncate(value, maxLength) {
   if (value === null || value === undefined) return null;
@@ -28,47 +23,4 @@ export async function messageAlreadyLogged(waMessageId, { execQuery = query } = 
   );
 
   return rows.length > 0;
-}
-
-/**
- * Registra en `LogMensaje` los mensajes aceptados por la whitelist.
- * - Ignorados (fuera de whitelist, inactivos, desconocidos, media sin texto)
- *   y errores de consulta no se persisten.
- * - Nunca lanza: ante fallos de MariaDB loguea un warning para no afectar el socket.
- */
-export async function recordMessageLog(result, { execQuery = query } = {}) {
-  if (!result || result.action !== "accepted") {
-    return { saved: false, reason: "skipped" };
-  }
-
-  const contactId = result.contact?.id_contacto ?? null;
-  const waMessageId = truncate(result.messageId, MAX_WA_MESSAGE_ID_LEN);
-  const senderPhone = truncate(result.phone, MAX_PHONE_LEN);
-  const rawText = typeof result.text === "string" ? result.text : "";
-  const detail = truncate(DEFAULT_PENDING_DETAIL, MAX_DETAIL_LEN);
-
-  if (!senderPhone || !rawText) {
-    return { saved: false, reason: "invalid_payload" };
-  }
-
-  try {
-    if (waMessageId && (await messageAlreadyLogged(waMessageId, { execQuery }))) {
-      return { saved: false, reason: "duplicate" };
-    }
-
-    const header = await execQuery(
-      `INSERT INTO LogMensaje
-         (id_contacto, id_pedido, wa_message_id, telefono_remitente, texto_raw, estado, detalle_error)
-       VALUES (?, NULL, ?, ?, ?, ?, ?)`,
-      [contactId, waMessageId, senderPhone, rawText, DEFAULT_PENDING_STATUS, detail]
-    );
-
-    return { saved: true, id: header?.insertId ?? null };
-  } catch (err) {
-    const message = err?.message ?? String(err);
-    console.warn(
-      `[WhatsApp][LogMensaje] No se pudo registrar el mensaje ${waMessageId ?? "(sin id)"}: ${message}`
-    );
-    return { saved: false, reason: "db_error", error: message };
-  }
 }
