@@ -157,6 +157,7 @@ Todos los endpoints responden JSON con un sobre `{ ok: true, ... }`. Los errores
 | `PUT` | `/api/orders/:id/items` | Edita ítems/notas de un pedido en `REVISION_MANUAL` y recalcula total |
 | `POST` | `/api/orders/:id/approve` | Aprueba un pedido en `REVISION_MANUAL` (compra -> `PENDIENTE_RECEPCION`; venta mayorista -> `CONFIRMADO` + stock en EspoCRM) |
 | `POST` | `/api/orders/:id/cancel` | Descarta un pedido en `REVISION_MANUAL` marcándolo `CANCELADO` |
+| `POST` | `/api/orders/:id/receive` | Confirma la recepción total de una compra en `PENDIENTE_RECEPCION`: suma stock en EspoCRM vía API REST y la marca `RECIBIDO` |
 | `GET` | `/api/whatsapp/status` | Estado del escuchador de WhatsApp (Baileys) |
 | `GET` | `/api/whatsapp/qr` | QR actual como data URL (`null` si no hay QR disponible) |
 | `POST` | `/api/whatsapp/start` | Inicia el escuchador (requiere `WHATSAPP_ENABLED=true`) |
@@ -218,7 +219,8 @@ Flujo recomendado: trabajar en `valen`/`lucas`, integrar en `desarrollo`. No pus
 - **Backend:** Express + MariaDB + sincronización con EspoCRM + servicio y rutas de WhatsApp (`start`/`stop`/`status`/`qr`).
 - **Parser informal (Fase 2.2):** `orderParserService.js` (puro) interpreta productos por alias/nombre/EAN-13 y cantidades (dígitos, palabras, docena/media docena) contra `umbral_certeza`; `orderProcessingService.js` persiste `Pedido`/`DetallePedido`/`LogMensaje` en una transacción. Proveedor nítido → `PENDIENTE_RECEPCION`; ambiguo o `CLIENTE` → `REVISION_MANUAL`; sin producto ni cantidad → `IGNORADO`. Alias de prueba con `npm run seed:aliases`.
 - **Bandeja de Conciliación (Fase 2.3):** `ConciliationView.jsx` lista los pedidos `REVISION_MANUAL`, muestra el mensaje original, permite corregir producto/cantidad/notas y aprobar o descartar. Aprobar una compra la pasa a `PENDIENTE_RECEPCION`; aprobar una venta mayorista la confirma y descuenta stock en EspoCRM vía API REST (con reversión si falla); descartar la marca `CANCELADO` conservando el historial.
-- **Frontend:** Whitelist, WhatsApp y Bandeja de Conciliación conectados a la API real; Pedidos en Tránsito sigue en placeholder.
-- **Próximo:** Pedidos en Tránsito (`PENDIENTE_RECEPCION` → `RECIBIDO` + stock vía API REST) e historial con cancelación/ajuste.
+- **Pedidos en Tránsito (Fase 2.4):** `TransitOrdersView.jsx` lista los pedidos `PENDIENTE_RECEPCION`, muestra el mensaje original y la mercadería con stock actual, y confirma la recepción total. Al confirmar suma las cantidades al stock en EspoCRM vía API REST y en `ProductoCache`, y marca el pedido `RECIBIDO`; si EspoCRM falla, revierte y no cambia el estado.
+- **Frontend:** las cuatro vistas de Fase 2 (WhatsApp, Whitelist, Conciliación y Pedidos en Tránsito) están conectadas a la API real.
+- **Próximo:** historial de pedidos con cancelación/ajuste y reversión de stock en EspoCRM; luego Caja POS (Fase 3).
 
 Detalle completo en `Roadmap.txt`.

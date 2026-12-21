@@ -86,3 +86,10 @@ Decisiones asociadas:
 - **Aprobación:** `COMPRA_PROVEEDOR` → `PENDIENTE_RECEPCION` sin tocar stock. `VENTA_MAYORISTA` → `CONFIRMADO` descontando stock en `CProduct` vía API REST y reflejándolo en `ProductoCache` dentro de la misma transacción. Si falta stock (`409`) o EspoCRM falla (`502`), no se aprueba y se revierte el stock ya descontado.
 - **Descarte:** marca `CANCELADO`, conserva `Pedido`, `DetallePedido` y `LogMensaje`, y agrega el motivo a `observaciones` sin pisar las observaciones previas.
 - **UI:** `client/src/components/views/ConciliationView.jsx` en la ruta `/conciliacion`, con modal para editar ítems, notas, total en vivo y confirmaciones de aprobar/descartar. Solo Tailwind.
+
+## Pedidos en Tránsito (2.4)
+
+- **Servicio:** `orderWorkflowService.receiveOrder` + `POST /api/orders/:id/receive`. La UI está en `client/src/components/views/TransitOrdersView.jsx` (ruta `/pedidos`) y usa `receiveOrder(id)` de `api.js`.
+- **Alcance:** solo pedidos `COMPRA_PROVEEDOR` en `PENDIENTE_RECEPCION`; recepción **total** (no parcial). Cualquier otro estado/tipo responde `409`; inexistente `404`; ID inválido `400`.
+- **Stock:** al recibir se suman las cantidades de todos los ítems al stock en `CProduct` vía API REST y en `ProductoCache` dentro de la transacción, y recién entonces el pedido pasa a `RECIBIDO`. Si EspoCRM falla (`502`) se revierte lo ya sumado (`applyStockDeltas`/`restoreStockDeltas`, compartidos con la venta mayorista). El stock se actualiza con `currentStock` de `ProductoCache` bloqueado (`FOR UPDATE`).
+- **Historial:** el `LogMensaje` original (`PROCESADO`) se conserva; el historial con cancelación/ajuste y reversión de stock queda para la próxima iteración.

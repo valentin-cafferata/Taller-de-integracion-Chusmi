@@ -136,7 +136,7 @@ async function resolveExistingItems(conn, pedidoId) {
   );
 
   if (rows.length === 0) {
-    throw new OrderError(400, "El pedido no tiene ítems para aprobar.");
+    throw new OrderError(400, "El pedido no tiene ítems para procesar.");
   }
 
   if (rows.some((row) => !row.id_producto)) {
@@ -300,6 +300,58 @@ export async function updateOrderItems(id, rawItems, { notes } = {}) {
 }
 
 /**
+ * Aplica un cambio de stock (delta negativo para ventas, positivo para
+ * recepciones) en EspoCRM vía API REST y luego en `ProductoCache`.
+ * Registra cada producto ya actualizado en `applied` para poder revertir si
+ * falla un paso posterior.
+ */
+async function applyStockDeltas(conn, productsById, deltasByProduct, applied) {
+  for (const [productId, delta] of deltasByProduct) {
+    const product = productsById.get(productId);
+    const previousStock = Number(product.stock_actual) || 0;
+    const newStock = previousStock + delta;
+
+    try {
+      await updateEspoRecord("CProduct", productId, { currentStock: newStock });
+    } catch (error) {
+      throw new OrderError(
+        502,
+        `No se pudo actualizar el stock en EspoCRM para "${product.nombre}": ${error?.message ?? error}`
+      );
+    }
+
+    applied.push({ productId, previousStock });
+    await conn.execute(
+      `UPDATE ProductoCache
+       SET stock_actual = ?, ultima_sincronizacion = NOW()
+       WHERE id_producto = ?`,
+      [newStock, productId]
+    );
+  }
+}
+
+/**
+ * Revierte en EspoCRM el stock de los productos ya actualizados cuando falla
+ * el resto de la operación. Best-effort: si una reversión falla, se registra
+ * el error para no ocultar la causa original.
+ */
+async function restoreStockDeltas(applied) {
+  for (const done of [...applied].reverse()) {
+    try {
+      await updateEspoRecord("CProduct", done.productId, {
+        currentStock: done.previousStock,
+      });
+    } catch (restoreError) {
+      console.warn(
+        `[Orders] No se pudo revertir el stock en EspoCRM para ${done.productId}: ${
+          restoreError?.message ?? restoreError
+        }`
+      );
+    }
+  }
+}
+
+/**
  * Aprueba un pedido en `REVISION_MANUAL`.
  * - `COMPRA_PROVEEDOR` -> `PENDIENTE_RECEPCION` (sin stock todavía).
  * - `VENTA_MAYORISTA` -> `CONFIRMADO`, descontando stock en EspoCRM vía API REST
@@ -367,28 +419,10 @@ export async function approveOrder(id, { items: rawItems } = {}) {
         }
       }
 
-      for (const [productId, quantity] of quantitiesByProduct) {
-        const product = productsById.get(productId);
-        const previousStock = Number(product.stock_actual) || 0;
-        const newStock = previousStock - quantity;
-
-        try {
-          await updateEspoRecord("CProduct", productId, { currentStock: newStock });
-        } catch (error) {
-          throw new OrderError(
-            502,
-            `No se pudo actualizar el stock en EspoCRM para "${product.nombre}": ${error?.message ?? error}`
-          );
-        }
-
-        espoUpdates.push({ productId, previousStock });
-        await conn.execute(
-          `UPDATE ProductoCache
-           SET stock_actual = ?, ultima_sincronizacion = NOW()
-           WHERE id_producto = ?`,
-          [newStock, productId]
-        );
-      }
+      const deltasByProduct = new Map(
+        [...quantitiesByProduct].map(([productId, quantity]) => [productId, -quantity])
+      );
+      await applyStockDeltas(conn, productsById, deltasByProduct, espoUpdates);
     }
 
     if (replaceItems) {
@@ -408,19 +442,75 @@ export async function approveOrder(id, { items: rawItems } = {}) {
     return getOrderDetail(id);
   } catch (error) {
     if (espoUpdates.length > 0) {
-      for (const done of [...espoUpdates].reverse()) {
-        try {
-          await updateEspoRecord("CProduct", done.productId, {
-            currentStock: done.previousStock,
-          });
-        } catch (restoreError) {
-          console.warn(
-            `[Orders] No se pudo revertir el stock en EspoCRM para ${done.productId}: ${
-              restoreError?.message ?? restoreError
-            }`
-          );
-        }
-      }
+      await restoreStockDeltas(espoUpdates);
+    }
+    await conn.rollback().catch(() => {});
+    throw error;
+  } finally {
+    conn.release();
+  }
+}
+
+/**
+ * Confirma la recepción total de un pedido `COMPRA_PROVEEDOR` en
+ * `PENDIENTE_RECEPCION`: suma las cantidades de todos los ítems al stock en
+ * EspoCRM vía API REST y en `ProductoCache`, y marca el pedido `RECIBIDO`.
+ * Si EspoCRM falla, revierte lo ya actualizado y no cambia el estado.
+ */
+export async function receiveOrder(id) {
+  const conn = await pool.getConnection();
+  let espoUpdates = [];
+
+  try {
+    await conn.beginTransaction();
+
+    const [orders] = await conn.execute(
+      `SELECT id_pedido, id_contacto, tipo_orden, estado
+       FROM Pedido
+       WHERE id_pedido = ?
+       FOR UPDATE`,
+      [id]
+    );
+    if (orders.length === 0) {
+      throw new OrderError(404, "Pedido no encontrado.");
+    }
+
+    const order = orders[0];
+    if (order.estado !== "PENDIENTE_RECEPCION") {
+      throw new OrderError(
+        409,
+        `Solo se pueden recepcionar pedidos pendientes de recepción (estado actual: ${order.estado}).`
+      );
+    }
+    if (order.tipo_orden !== "COMPRA_PROVEEDOR") {
+      throw new OrderError(
+        409,
+        "Solo los pedidos de compra a proveedor pueden recepcionarse."
+      );
+    }
+
+    const { items, productsById } = await resolveExistingItems(conn, id);
+    const quantitiesByProduct = new Map();
+    for (const item of items) {
+      quantitiesByProduct.set(
+        item.productId,
+        (quantitiesByProduct.get(item.productId) ?? 0) + item.quantity
+      );
+    }
+
+    await applyStockDeltas(conn, productsById, quantitiesByProduct, espoUpdates);
+
+    await conn.execute(
+      "UPDATE Pedido SET estado = 'RECIBIDO' WHERE id_pedido = ?",
+      [id]
+    );
+
+    await conn.commit();
+    espoUpdates = [];
+    return getOrderDetail(id);
+  } catch (error) {
+    if (espoUpdates.length > 0) {
+      await restoreStockDeltas(espoUpdates);
     }
     await conn.rollback().catch(() => {});
     throw error;

@@ -35,7 +35,7 @@ BACKEND (server/)
 
 FRONTEND (client/)
 [x] React 19 + Vite 8 + Tailwind CSS v4 (plugin @tailwindcss/vite).
-[x] UI de Fase 2: Sidebar, WhatsApp, Whitelist y placeholders de Conciliación/Pedidos.
+[x] UI de Fase 2: Sidebar, WhatsApp, Whitelist, Conciliación y Pedidos en Tránsito.
 [x] Validación de teléfono/tipo con `libphonenumber-js` (solo móviles, formato internacional).
 [x] Conectar la UI (Whitelist) a los endpoints reales del backend.
     `WhitelistView` carga con `listContacts()`, persiste el toggle con `updateWhitelist()`
@@ -171,7 +171,20 @@ FASE 2 — MVP Módulo Escuchador (Front + Back conectados)
       contra MariaDB/EspoCRM (proveedor, venta mayorista con descuento y reversión de stock,
       descarte, errores 400/404/409) y flujo visual en navegador (editar/guardar, aprobar compra,
       descartar venta), con limpieza total de filas de prueba y stock restaurado.
-[ ] Panel de Pedidos en Tránsito (PENDIENTE_RECEPCION -> Confirmar Recepción -> RECIBIDO + stock en EspoCRM).
+[x] Panel de Pedidos en Tránsito (hecho 21/12/2026):
+    - `orderWorkflowService.receiveOrder` + `POST /api/orders/:id/receive` (controller/ruta):
+      solo `COMPRA_PROVEEDOR` en `PENDIENTE_RECEPCION`; recepción total. Suma las cantidades de
+      todos los ítems al stock en `CProduct` vía API REST y en `ProductoCache` dentro de la
+      transacción, y recién entonces marca `RECIBIDO`. Estado incorrecto -> 409, inexistente ->
+      404, ID inválido -> 400; si EspoCRM falla -> 502 y revierte lo ya sumado. Stock lógico
+      reutiliza `applyStockDeltas`/`restoreStockDeltas` (mismo helper que la venta mayorista).
+    - Frontend: `TransitOrdersView.jsx` en `/pedidos` (Tailwind): listado `PENDIENTE_RECEPCION`,
+      modal con mensaje original, ítems con stock actual, total/unidades, confirmación con
+      `ConfirmDialog` y aviso de éxito. `api.js` suma `receiveOrder`. Sin `PlaceholderView` en
+      `App.jsx`.
+    - Verificado: `npm test` (20 casos), `npm run lint`, `npm run build`, integración HTTP real
+      (listado, detalle, recepción, 409 venta confirmada / doble recepción, 400/404) y flujo
+      visual en navegador; limpieza de filas de prueba y stock de Trapiche restaurado (24).
 [ ] Historial de pedidos con cancelación/ajuste y reversión de stock en EspoCRM.
 
 ------------------------------------------------------------------

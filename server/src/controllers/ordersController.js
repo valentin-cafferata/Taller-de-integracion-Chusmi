@@ -8,6 +8,7 @@ import {
   getOrderDetail,
   listOrders as listOrdersFromDb,
   OrderError,
+  receiveOrder,
   updateOrderItems,
 } from "../services/orderWorkflowService.js";
 
@@ -181,10 +182,30 @@ async function cancel(req, res) {
   }
 }
 
+/**
+ * POST /api/orders/:id/receive
+ * Confirma la recepción total de un pedido `COMPRA_PROVEEDOR` en
+ * `PENDIENTE_RECEPCION`: suma stock en EspoCRM vía API REST y lo marca `RECIBIDO`.
+ */
+async function receive(req, res) {
+  try {
+    const id = parseOrderId(req.params?.id);
+    if (id === null) {
+      return res.status(400).json({ ok: false, error: "ID de pedido inválido." });
+    }
+
+    const detail = await receiveOrder(id);
+    return res.json({ ok: true, item: toOrderDetailDto(detail) });
+  } catch (error) {
+    return respondOrderError(res, error);
+  }
+}
+
 export {
   listOrders,
   getOrder,
   updateItems,
   approve,
   cancel,
+  receive,
 };

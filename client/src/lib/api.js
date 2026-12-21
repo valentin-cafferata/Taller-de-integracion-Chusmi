@@ -90,6 +90,13 @@ export function cancelOrder(id, reason) {
   })
 }
 
+export function receiveOrder(id) {
+  return request(`/orders/${encodeURIComponent(id)}/receive`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
 export function getWhatsAppStatus() {
   return request('/whatsapp/status')
 }

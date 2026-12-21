@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import Sidebar, { MobileNav } from './components/Sidebar.jsx'
 import ConciliationView from './components/views/ConciliationView.jsx'
-import PlaceholderView from './components/views/PlaceholderView.jsx'
+import TransitOrdersView from './components/views/TransitOrdersView.jsx'
 import WhatsAppView from './components/views/WhatsAppView.jsx'
 import WhitelistView from './components/views/WhitelistView.jsx'
 
@@ -99,13 +99,7 @@ function App() {
             />
             <Route
               path="/pedidos"
-              element={
-                <PlaceholderView
-                  title="Pedidos en Tránsito"
-                  description="Listado de pedidos PENDIENTES DE RECEPCIÓN con su detalle y confirmación de mercadería."
-                  phase="Fase 3"
-                />
-              }
+              element={<TransitOrdersView />}
             />
             <Route
               path="*"
