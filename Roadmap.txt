@@ -42,8 +42,18 @@ FRONTEND (client/)
     (optimista + rollback + `pendingId` para evitar dobles clicks) y "Actualizar" corre
     `syncContacts()` y recarga. Estados de carga/error y vacío en el JSX.
     `mockData.js` quedó sin uso y se eliminó.
-[ ] ABM de contactos: deshabilitado en la UI (`ABM_ENABLED = false`) porque no hay
-    endpoints POST/PUT/DELETE; los contactos se administran en EspoCRM.
+[x] ABM de contactos: alta/edición/baja contra la API real (21/12/2026).
+    `POST /api/contacts`, `PUT /api/contacts/:id` y `DELETE /api/contacts/:id`: validan y
+    normalizan en el server (teléfono canónico 8–15 dígitos, sin `+` ni `00` inicial; nombre
+    1–150; tipo PROVEEDOR/CLIENTE), escriben en EspoCRM vía API REST (fuente de verdad) y
+    refrescan `ContactoCache` (`upsertSingleContact` / `deactivateContactInCache`). Errores:
+    400 inválido, 409 teléfono duplicado (hook `UniquePhoneWA`), 404 inexistente, 502 si
+    EspoCRM está caído. La baja es borrado lógico en EspoCRM + desactivación en caché.
+    `WhitelistView` ya tiene ABM habilitado (modal con estado `saving` y errores del backend).
+[x] Fix (21/12/2026): teléfonos — `toCanonicalPhone` en `client/` y `normalizeCanonicalPhone`
+    en `server/` usan `libphonenumber-js/mobile`; variantes sin `54` (ej. `93434298668`) se
+    normalizan a `5493434298668` y el duplicado devuelve `409`. Botones de Whitelist y
+    `ConfirmDialog` con hover, `cursor-not-allowed` y tono atenuado cuando están deshabilitados.
 
 ------------------------------------------------------------------
 PRÓXIMA SESIÓN (16/12/2026) — FASE 1: BAILEYS / WHATSAPP
@@ -120,7 +130,9 @@ FASE 2 — MVP Módulo Escuchador (Front + Back conectados)
     Filtros: `?type=`, `?inWhitelist=`, `?q=`, `?includeInactive=`. PATCH body: `{ inWhitelist }`.
 [x] UI de conexión WhatsApp: switch Activo/Inactivo, QR en vivo y guía de conexión
     conectados a `/api/whatsapp/*` (falta verificación real escaneando el QR).
-[ ] ABM de Whitelist contra la API real (ContactoCache sincronizado con EspoCRM).
+[x] ABM de Whitelist contra la API real (ContactoCache sincronizado con EspoCRM):
+    `POST`/`PUT`/`DELETE /api/contacts`, validación y teléfono canónico en `server/`,
+    escritura vía API REST a EspoCRM y UI de alta/edición/baja conectada.
 [ ] Parser de lenguaje informal + AliasProducto + umbral de certeza.
 [ ] Bandeja de Conciliación (estado REVISION_MANUAL para mensajes ambiguos).
 [ ] Panel de Pedidos en Tránsito (PENDIENTE_RECEPCION -> Confirmar Recepción -> RECIBIDO + stock en EspoCRM).

@@ -21,6 +21,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "libphonenumber-js": "^1.13.19",
     "mysql2": "^3.26.4",
     "pino": "^10.4.0",
     "qrcode": "^1.5.4"

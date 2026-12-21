@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { listContacts, syncContacts, updateWhitelist } from '../../lib/api.js'
-import { ALLOWED_TYPES, formatPhone, isValidPhone, isValidType } from '../../lib/validation.js'
+import {
+  createContact,
+  deleteContact,
+  listContacts,
+  syncContacts,
+  updateContact,
+  updateWhitelist,
+} from '../../lib/api.js'
+import { ALLOWED_TYPES, formatPhone, isValidType, toCanonicalPhone } from '../../lib/validation.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 import Toggle from '../Toggle.jsx'
 
@@ -8,12 +15,6 @@ const TYPE_STYLES = {
   PROVEEDOR: 'border-sky-200 bg-sky-100 text-sky-700',
   CLIENTE: 'border-fuchsia-200 bg-fuchsia-100 text-fuchsia-700',
 }
-
-// El alta/edición/baja de contactos se administra en EspoCRM: no hay endpoints
-// para eso en el backend. Se deja el ABM escrito y deshabilitado para no perderlo.
-// Para reactivarlo hacen falta POST/PUT/DELETE en /api/contacts y conectar
-// `saveContact`/`removeContact` a la API (hoy mutan solo el estado local).
-const ABM_ENABLED = false
 
 function normalizeText(value) {
   return value
@@ -30,6 +31,7 @@ function WhitelistView() {
   const [query, setQuery] = useState('')
   const [modal, setModal] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deletingId, setDeletingId] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
   const [lastRefresh, setLastRefresh] = useState(null)
 
@@ -113,21 +115,45 @@ function WhitelistView() {
     }
   }
 
-  function removeContact(id) {
-    setContacts((prev) => prev.filter((contact) => contact.id !== id))
+  async function removeContact(id) {
+    if (deletingId !== null) return
+
+    setDeletingId(id)
+    setError('')
+    try {
+      await deleteContact(id)
+      setContacts((prev) => prev.filter((contact) => contact.id !== id))
+    } catch (err) {
+      setError(`No se pudo eliminar el contacto: ${err.message}`)
+    } finally {
+      setDeletingId(null)
+      setDeleteTarget(null)
+    }
   }
 
-  function saveContact(form) {
-    if (!isValidType(form.type)) return
+  // Lanza si el backend rechaza el guardado: el modal muestra el error y queda abierto.
+  async function saveContact(form) {
+    if (!isValidType(form.type)) {
+      throw new Error('Tipo inválido: solo se aceptan CLIENTE o PROVEEDOR.')
+    }
 
-    setContacts((prev) => {
-      if (form.id) {
-        return prev.map((contact) => (contact.id === form.id ? { ...contact, ...form } : contact))
-      }
-      const nextId = Math.max(0, ...prev.map((contact) => contact.id)) + 1
-      return [...prev, { ...form, id: nextId, inWhitelist: true }]
-    })
-    setModal(null)
+    const payload = {
+      name: form.name,
+      phoneWA: form.phoneWA,
+      type: form.type,
+    }
+
+    if (form.id) {
+      const { item } = await updateContact(form.id, payload)
+      setContacts((prev) => prev.map((contact) => (contact.id === form.id ? item : contact)))
+    } else {
+      // Un contacto nuevo desde esta pantalla arranca autorizado en la whitelist;
+      // el toggle de la tabla lo puede desactivar después.
+      const { item } = await createContact({ ...payload, inWhitelist: true })
+      setContacts((prev) =>
+        [...prev, item].sort((a, b) => a.name.localeCompare(b.name, 'es')),
+      )
+    }
   }
 
   async function handleRefresh() {
@@ -163,9 +189,8 @@ function WhitelistView() {
           <button
             type="button"
             onClick={() => setModal({ mode: 'create' })}
-            disabled={!ABM_ENABLED}
-            title="El alta y edición de contactos se gestiona en EspoCRM"
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={deletingId !== null}
+            className="cursor-pointer rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition hover:border-slate-400 hover:bg-slate-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
           >
             Agregar contacto
           </button>
@@ -173,7 +198,7 @@ function WhitelistView() {
             type="button"
             onClick={handleRefresh}
             disabled={refreshing}
-            className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="cursor-pointer rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white transition enabled:hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-violet-300 disabled:text-white/80"
           >
             {refreshing ? 'Actualizando…' : 'Actualizar'}
           </button>
@@ -251,18 +276,16 @@ function WhitelistView() {
                     <button
                       type="button"
                       onClick={() => setModal({ mode: 'edit', contact })}
-                      disabled={!ABM_ENABLED}
-                      title="La edición de contactos se gestiona en EspoCRM"
-                      className="text-xs font-medium text-violet-600 hover:text-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={deletingId !== null}
+                      className="cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-violet-600 transition enabled:hover:bg-violet-50 enabled:hover:text-violet-800 disabled:cursor-not-allowed disabled:text-violet-300"
                     >
                       Editar
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(contact)}
-                      disabled={!ABM_ENABLED}
-                      title="La baja de contactos se gestiona en EspoCRM"
-                      className="text-xs font-medium text-rose-600 hover:text-rose-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={deletingId !== null}
+                      className="cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-rose-600 transition enabled:hover:bg-rose-50 enabled:hover:text-rose-800 disabled:cursor-not-allowed disabled:text-rose-300"
                     >
                       Eliminar
                     </button>
@@ -300,13 +323,13 @@ function WhitelistView() {
           danger
           title="Eliminar contacto"
           message={`¿Seguro que querés eliminar a “${deleteTarget.name}” de la whitelist? Esta acción no se puede deshacer.`}
-          confirmLabel="Sí, eliminar"
+          confirmLabel={deletingId === deleteTarget.id ? 'Eliminando…' : 'Sí, eliminar'}
           cancelLabel="Cancelar"
-          onCancel={() => setDeleteTarget(null)}
-          onConfirm={() => {
-            removeContact(deleteTarget.id)
-            setDeleteTarget(null)
+          disabled={deletingId !== null}
+          onCancel={() => {
+            if (deletingId === null) setDeleteTarget(null)
           }}
+          onConfirm={() => removeContact(deleteTarget.id)}
         />
       )}
     </section>
@@ -321,14 +344,16 @@ function ContactModal({ contact, onClose, onSave }) {
     type: isValidType(contact?.type) ? contact.type : 'CLIENTE',
   })
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   function update(field, value) {
     setForm((prev) => ({ ...prev, [field]: value }))
     setError('')
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+    if (saving) return
 
     if (!form.name.trim()) {
       setError('Ingresá un nombre.')
@@ -340,18 +365,27 @@ function ContactModal({ contact, onClose, onSave }) {
       return
     }
 
-    if (!isValidPhone(form.phoneWA)) {
+    const canonicalPhone = toCanonicalPhone(form.phoneWA)
+    if (!canonicalPhone) {
       setError(
-        'Teléfono inválido. Usá formato internacional con código de país. Ej.: +5491155550101.',
+        'Teléfono inválido. Usá un móvil argentino (con o sin +54 9). Ej.: +54 9 11 5555-0101.',
       )
       return
     }
 
-    onSave({
-      ...form,
-      name: form.name.trim(),
-      phoneWA: form.phoneWA.trim(),
-    })
+    setSaving(true)
+    setError('')
+    try {
+      await onSave({
+        ...form,
+        name: form.name.trim(),
+        phoneWA: canonicalPhone,
+      })
+      onClose()
+    } catch (err) {
+      setError(err.message || 'No se pudo guardar el contacto.')
+      setSaving(false)
+    }
   }
 
   return (
@@ -368,7 +402,8 @@ function ContactModal({ contact, onClose, onSave }) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            disabled={saving}
+            className="cursor-pointer rounded p-1 text-slate-400 transition enabled:hover:bg-slate-100 enabled:hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
             aria-label="Cerrar"
           >
             ✕
@@ -399,7 +434,8 @@ function ContactModal({ contact, onClose, onSave }) {
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
             />
             <span className="mt-1 block text-xs text-slate-400">
-              Formato internacional E.164 con código de país. Ej.: +5491155550101
+              Acepta +54 9, 00 o formato local: se normaliza y guarda solo con dígitos. Ej.: +54
+              9 11 5555-0101
             </span>
           </label>
 
@@ -431,15 +467,17 @@ function ContactModal({ contact, onClose, onSave }) {
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              disabled={saving}
+              className="cursor-pointer rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700"
+              disabled={saving}
+              className="cursor-pointer rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white transition enabled:hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-violet-300 disabled:text-white/80"
             >
-              Guardar
+              {saving ? 'Guardando…' : 'Guardar'}
             </button>
           </div>
         </form>

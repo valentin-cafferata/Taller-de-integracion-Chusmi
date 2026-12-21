@@ -26,6 +26,26 @@ export function updateWhitelist(id, inWhitelist) {
   })
 }
 
+export function createContact(contact) {
+  return request('/contacts', {
+    method: 'POST',
+    body: JSON.stringify(contact),
+  })
+}
+
+export function updateContact(id, contact) {
+  return request(`/contacts/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(contact),
+  })
+}
+
+export function deleteContact(id) {
+  return request(`/contacts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
 export function syncContacts() {
   return request('/contacts/sync', { method: 'POST' })
 }

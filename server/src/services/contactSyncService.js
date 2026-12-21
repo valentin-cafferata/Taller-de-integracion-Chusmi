@@ -1,19 +1,8 @@
 import { pool } from "../database/db.js";
 import { fetchAllEspoRecords } from "./espocrmClient.js";
+import { normalizeCanonicalPhone } from "./phoneService.js";
 
 const VALID_CONTACT_TYPES = new Set(["PROVEEDOR", "CLIENTE"]);
-
-/**
- * Normaliza un número de WhatsApp dejando solo dígitos.
- * Devuelve "" si no contiene dígitos o si supera los 32 caracteres, en lugar de
- * truncarlo: un truncado silencioso podría generar colisiones de teléfono.
- */
-export function normalizePhoneWA(rawPhone) {
-  if (rawPhone === null || rawPhone === undefined) return "";
-  const digits = String(rawPhone).replace(/\D+/g, "");
-  if (digits === "" || digits.length > 32) return "";
-  return digits;
-}
 
 /**
  * Obtiene todos los registros activos de `CContact` desde la API REST de EspoCRM.
@@ -30,7 +19,7 @@ export async function fetchEspoContacts(options = {}) {
  */
 function mapEspoContact(raw) {
   const id = String(raw?.id ?? "").trim();
-  const phone = normalizePhoneWA(raw?.phoneWA);
+  const phone = normalizeCanonicalPhone(raw?.phoneWA);
   const name = String(raw?.name ?? "").trim().slice(0, 150);
   const type = VALID_CONTACT_TYPES.has(raw?.type) ? raw.type : null;
 
@@ -186,4 +175,19 @@ export async function syncContactsFromEspo(options = {}) {
  */
 export async function upsertSingleContact(rawContact) {
   return upsertContactsCache([rawContact], { deactivateMissing: false });
+}
+
+/**
+ * Desactiva un contacto en `ContactoCache` tras eliminarlo en EspoCRM.
+ * No borra la fila física (mismo criterio que el sync al detectar ausentes),
+ * así se conserva trazabilidad y el filtro de whitelist de Baileys deja de
+ * considerarlo autorizado.
+ */
+export async function deactivateContactInCache(id) {
+  await pool.execute(
+    `UPDATE ContactoCache
+     SET activo = FALSE, en_whitelist = FALSE, ultima_sincronizacion = NOW()
+     WHERE id_contacto = ?`,
+    [id]
+  );
 }

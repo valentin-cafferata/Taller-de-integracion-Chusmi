@@ -37,6 +37,32 @@ async function espoFetch(url, { timeoutMs, ...init }, context) {
 }
 
 /**
+ * Construye un error con el status y el mensaje real de EspoCRM.
+ * EspoCRM responde `{ message: "..." }` en 4xx (por ejemplo, el 409 del hook
+ * `UniquePhoneWA`); guardamos ese texto en `err.espoMessage` para que el
+ * controlador pueda devolver un error claro al cliente.
+ */
+async function throwEspoError(action, res) {
+  const text = await res.text();
+  let espoMessage = "";
+
+  try {
+    const parsed = JSON.parse(text);
+    espoMessage = String(parsed?.message ?? parsed?.errorMessage ?? "").trim();
+  } catch {
+    espoMessage = "";
+  }
+
+  const detail = espoMessage || text.trim();
+  const err = new Error(
+    `Error al ${action} en EspoCRM: ${res.status}${detail ? ` ${detail}` : ""}`
+  );
+  err.httpStatus = res.status;
+  err.espoMessage = detail;
+  throw err;
+}
+
+/**
  * Obtiene todos los registros activos de una entidad de EspoCRM usando paginación
  * por cursor sobre `id` (keyset). A diferencia de `offset`, esto no se rompe si se
  * crean o eliminan registros durante la sincronización: cada registro existente se
@@ -70,9 +96,7 @@ export async function fetchAllEspoRecords(entityName, options = {}) {
     const res = await espoFetch(url, { headers, timeoutMs }, `GET ${entityName}`);
 
     if (!res.ok) {
-      throw new Error(
-        `Error al consultar ${entityName} en EspoCRM: ${res.status} ${await res.text()}`
-      );
+      await throwEspoError(`consultar ${entityName}`, res);
     }
 
     const data = await res.json();
@@ -122,11 +146,7 @@ export async function createEspoRecord(entityName, payload, options = {}) {
   );
 
   if (!res.ok) {
-    const err = new Error(
-      `Error al crear ${entityName} en EspoCRM: ${res.status} ${await res.text()}`
-    );
-    err.httpStatus = res.status;
-    throw err;
+    await throwEspoError(`crear ${entityName}`, res);
   }
 
   return res.json();
@@ -151,12 +171,34 @@ export async function updateEspoRecord(entityName, id, payload, options = {}) {
   );
 
   if (!res.ok) {
-    const err = new Error(
-      `Error al actualizar ${entityName}/${id} en EspoCRM: ${res.status} ${await res.text()}`
-    );
-    err.httpStatus = res.status;
-    throw err;
+    await throwEspoError(`actualizar ${entityName}/${id}`, res);
   }
 
   return res.json();
+}
+
+/**
+ * Elimina un registro en EspoCRM mediante `DELETE /{entityName}/{id}`.
+ * EspoCRM hace borrado lógico (marca `deleted=1`), por lo que el registro deja
+ * de aparecer en las consultas y sincronizaciones posteriores.
+ */
+export async function deleteEspoRecord(entityName, id, options = {}) {
+  const { baseUrl, headers, timeoutMs } = getEspoConfig(options);
+  const url = `${baseUrl}/${entityName}/${encodeURIComponent(id)}`;
+
+  const res = await espoFetch(
+    url,
+    {
+      method: "DELETE",
+      headers,
+      timeoutMs,
+    },
+    `DELETE ${entityName}/${id}`
+  );
+
+  if (!res.ok) {
+    await throwEspoError(`eliminar ${entityName}/${id}`, res);
+  }
+
+  return res.json().catch(() => ({}));
 }

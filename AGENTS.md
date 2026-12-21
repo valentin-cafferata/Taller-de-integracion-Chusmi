@@ -56,13 +56,13 @@ Responsabilidades por capa (no duplicar la misma regla en todas):
 
 | Capa | Qué hace |
 |---|---|
-| `client/` | **UX**: `isValidPhone` exige móvil argentino (región `AR` + `getType() === 'MOBILE'`). Acepta formatos locales con `15` y los convierte a `+54 9 …`. Es una comodidad para el usuario, no la garantía de integridad. |
-| `server/` (middleware) | **Borde de confianza**: cuando existan endpoints de escritura (`POST`/`PUT /api/contacts`), normalizar a solo dígitos, validar rango 8–15 y **no** exigir la regla móvil AR. |
+| `client/` | **UX + normalización**: `toCanonicalPhone` exige móvil argentino (`AR` + `MOBILE`) y acepta formatos locales (`15`), con `+`/`00` o sin `54`; los convierte a la forma canónica (`549…`, sin `+`) antes de enviar. |
+| `server/` (middleware) | **Borde de confianza**: usa el mismo parser (`libphonenumber-js/mobile`): si es un móvil válido lo normaliza a E.164 sin `+` (así `93434298668` y `5493434298668` son el mismo número y el hook detecta duplicados); si no, exige solo dígitos de 8–15, sin `+`, sin `00` inicial y sin `0` inicial. No exige móvil AR en ese fallback. |
 | `espocrm/` | **Autoridad**: el hook `UniquePhoneWA.php` normaliza a dígitos y garantiza **unicidad**, porque ve todas las escrituras (API, UI del CRM, importaciones). |
 
 Decisiones asociadas:
 
-- **No** replicar `libphonenumber-js` en `server/` por ahora: evita dos implementaciones (JS y PHP) que puedan divergir. La regla móvil AR vive solo en el front como UX.
+- `client/` y `server/` usan la misma librería (`libphonenumber-js/mobile`) con la misma regla de normalización a canónico, para que no existan dos interpretaciones distintas del mismo número (el hook de EspoCRM sigue siendo la autoridad de unicidad).
 - El hook de EspoCRM **no** valida que sea móvil ni argentino; eso es aceptable: un número no-móvil simplemente nunca recibirá WhatsApp.
-- Cuidado con el `9` argentino: un móvil es `+54 9 …`. Si un contacto se carga en EspoCRM sin el `9`, el JID de WhatsApp no va a coincidir. No se "adivina" el `9` al sincronizar; se controla en la carga.
-- `normalizePhone` en `client/src/lib/validation.js` se **eliminó**: era código muerto y devolvía `+54…`, contradiciendo la forma canónica. La normalización canónica vive en `server/` (al crear el ABM) y en el hook de EspoCRM.
+- Cuidado con el `9` argentino: un móvil es `+54 9 …`. Tanto el cliente como el servidor normalizan variantes sin `54` (ej. `93434298668`) a `5493434298668` al cargar; no se "adivina" al sincronizar.
+- `toCanonicalPhone` en `client/src/lib/validation.js` devuelve solo dígitos canónicos (sin `+`), no el formato internacional con `+` (el viejo `normalizePhone` eliminado contradecía la forma canónica).

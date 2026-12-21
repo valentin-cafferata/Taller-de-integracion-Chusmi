@@ -48,7 +48,7 @@ Crear `client/.env` (ignorado por Git) si hace falta cambiarlas:
 
 ## Estado
 
-La vista de **Whitelist ya está conectada** a la API real: carga con `GET /api/contacts`, guarda el toggle con `PATCH /api/contacts/:id/whitelist` (optimista + rollback) y el botón "Actualizar" corre `POST /api/contacts/sync` y recarga.
+La vista de **Whitelist ya está conectada** a la API real: carga con `GET /api/contacts`, guarda el toggle con `PATCH /api/contacts/:id/whitelist` (optimista + rollback), el ABM usa `POST /api/contacts`, `PUT /api/contacts/:id` y `DELETE /api/contacts/:id`, y el botón "Actualizar" corre `POST /api/contacts/sync` y recarga. La vista de **WhatsApp** consume `/api/whatsapp/*` (estado, QR y switch).
 
 ```
 http://localhost:3001/api/contacts
@@ -60,8 +60,7 @@ En desarrollo, Vite proxea `/api` a `http://localhost:3001` (ver `vite.config.js
 
 Pendiente en el cliente:
 
-- **ABM de contactos** (alta/edición/baja): deshabilitado (`ABM_ENABLED = false`) porque no hay endpoints; los contactos se administran en EspoCRM.
-- **Vista de WhatsApp**: bloqueada hasta que exista Baileys y sus endpoints de estado/QR.
+- **Conciliación** y **Pedidos en tránsito**: siguen como placeholders hasta implementar el parser y los endpoints de pedidos.
 
 ### Contrato de la API
 
