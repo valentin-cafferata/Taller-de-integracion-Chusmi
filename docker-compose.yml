@@ -33,6 +33,7 @@ services:
       ESPOCRM_SITE_URL: "http://localhost:8080"
     volumes:
       - espocrm_data:/var/www/html/data
+      - ./espocrm/config-override.php:/var/www/html/data/config-override.php
       - ./espocrm/custom:/var/www/html/custom
       - ./espocrm/client-custom:/var/www/html/client/custom
     restart: always
@@ -47,6 +48,7 @@ services:
     container_name: espocrm-daemon
     volumes:
       - espocrm_data:/var/www/html/data
+      - ./espocrm/config-override.php:/var/www/html/data/config-override.php
       - ./espocrm/custom:/var/www/html/custom
       - ./espocrm/client-custom:/var/www/html/client/custom
     restart: always

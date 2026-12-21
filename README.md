@@ -22,6 +22,7 @@ El objetivo es que los pedidos que llegan por WhatsApp se interpreten, se valide
 ```
 .
 ├── docker-compose.yml        # MariaDB + EspoCRM + espocrm-daemon
+├── espocrm/config-override.php # Config versionada de la UI de EspoCRM
 ├── espocrm/custom/           # Entidades, layouts, hooks e i18n de EspoCRM
 ├── server/                   # Backend / middleware (Express + Baileys)
 │   └── src/
@@ -66,6 +67,8 @@ Si es la primera vez o hubo cambios en el metadata de EspoCRM:
 ```bash
 docker exec espocrm bin/command rebuild
 ```
+
+La interfaz de EspoCRM queda simplificada a las entidades propias del taller (`CContact` y `CProduct`): el menú, la búsqueda global, la creación rápida y el inicio se configuran en `espocrm/config-override.php`, montado por `docker-compose.yml` dentro del contenedor. Las entidades estándar de CRM (Leads, Opportunities, Cuentas, etc.) se ocultan con `"tab": false` en `espocrm/custom/Espo/Custom/Resources/metadata/scopes/`. Como ambos viven en el repo, la misma UI se reproduce al clonar y levantar el proyecto (recordar correr `rebuild`).
 
 ### 2. Base de datos local
 
