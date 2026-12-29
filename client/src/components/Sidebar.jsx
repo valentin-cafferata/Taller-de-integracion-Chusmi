@@ -1,5 +1,4 @@
 const ESPOCRM_URL = import.meta.env.VITE_ESPOCRM_URL ?? 'http://localhost:8080'
-const CAJA_POS_URL = import.meta.env.VITE_CAJA_POS_URL ?? 'http://localhost:5174'
 
 const NAV_ITEMS = [
   { id: 'whatsapp', label: 'WhatsApp / Escuchador', Icon: ChatIcon },
@@ -7,10 +6,10 @@ const NAV_ITEMS = [
   { id: 'conciliacion', label: 'Conciliación', Icon: ScaleIcon },
   { id: 'pedidos', label: 'Pedidos en Tránsito', Icon: TruckIcon },
   { id: 'historial', label: 'Historial', Icon: HistoryIcon },
+  { id: 'caja', label: 'Caja POS', Icon: CardIcon },
 ]
 
 const EXTERNAL_ITEMS = [
-  { id: 'caja', label: 'Caja POS', href: CAJA_POS_URL, Icon: CardIcon },
   { id: 'espocrm', label: 'EspoCRM', href: ESPOCRM_URL, Icon: CloudIcon },
 ]
 
@@ -30,7 +29,7 @@ function Brand() {
 
 export function MobileNav({ activeView, onNavigate }) {
   return (
-    <div className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur md:hidden">
+    <div className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur md:hidden print:hidden">
       <div className="flex items-center gap-2 px-4 pt-3">
         <Brand />
       </div>
@@ -71,7 +70,7 @@ export function MobileNav({ activeView, onNavigate }) {
 
 export default function Sidebar({ activeView, onNavigate }) {
   return (
-    <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
+    <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex print:hidden">
       <div className="flex h-16 items-center gap-3 border-b border-slate-200 px-5">
         <Brand />
       </div>
@@ -114,7 +113,7 @@ export default function Sidebar({ activeView, onNavigate }) {
       </nav>
 
       <div className="border-t border-slate-200 p-4">
-        <p className="text-xs font-medium text-slate-500">Fase 2 · Escuchador</p>
+        <p className="text-xs font-medium text-slate-500">Fases 1–3 · Operación</p>
         <p className="mt-1 text-xs text-slate-400">Conectado a MariaDB y EspoCRM</p>
       </div>
     </aside>

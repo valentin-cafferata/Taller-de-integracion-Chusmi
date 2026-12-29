@@ -31,9 +31,14 @@ src/
 │   └── views/
 │       ├── WhatsAppView.jsx
 │       ├── WhitelistView.jsx
-│       └── PlaceholderView.jsx
+│       ├── ConciliationView.jsx
+│       ├── TransitOrdersView.jsx
+│       ├── HistoryView.jsx
+│       ├── CashRegisterView.jsx   # Caja POS (/caja)
+│       └── PlaceholderView.jsx    # sin uso
 └── lib/
     ├── api.js               # Cliente HTTP de la API del backend (contrato camelCase)
+    ├── ean13.js             # Validación EAN-13 (13 dígitos + dígito verificador)
     └── validation.js        # Validación de teléfono/tipo (libphonenumber-js)
 ```
 
@@ -44,23 +49,30 @@ Crear `client/.env` (ignorado por Git) si hace falta cambiarlas:
 | Variable | Default | Descripción |
 |---|---|---|
 | `VITE_ESPOCRM_URL` | `http://localhost:8080` | Link al CRM |
-| `VITE_CAJA_POS_URL` | `http://localhost:5174` | Link a la caja POS |
+| `VITE_API_URL` | `/api` | Base de la API del backend (Vite proxea `/api` a `http://localhost:3001`) |
+
+La **Caja POS** está dentro de esta misma SPA en `/caja`; no se usa una app aparte en el puerto 5174.
 
 ## Estado
 
-La vista de **Whitelist ya está conectada** a la API real: carga con `GET /api/contacts`, guarda el toggle con `PATCH /api/contacts/:id/whitelist` (optimista + rollback), el ABM usa `POST /api/contacts`, `PUT /api/contacts/:id` y `DELETE /api/contacts/:id`, y el botón "Actualizar" corre `POST /api/contacts/sync` y recarga. La vista de **WhatsApp** consume `/api/whatsapp/*` (estado, QR y switch).
+Todas las vistas están conectadas a la API real:
+
+- **WhatsApp** (`/whatsapp`): consume `/api/whatsapp/*` (estado, QR y switch).
+- **Whitelist** (`/whitelist`): carga con `GET /api/contacts`, guarda el toggle con `PATCH /api/contacts/:id/whitelist` (optimista + rollback), el ABM usa `POST /api/contacts`, `PUT /api/contacts/:id` y `DELETE /api/contacts/:id`, y "Actualizar" corre `POST /api/contacts/sync`.
+- **Conciliación** (`/conciliacion`): lista `REVISION_MANUAL`, edita ítems/notas y aprueba o descarta.
+- **Pedidos en Tránsito** (`/pedidos`): recibe compras `PENDIENTE_RECEPCION`.
+- **Historial** (`/historial`): todos los pedidos con filtros, ajuste de ítems y cancelación con impacto de stock.
+- **Caja POS** (`/caja`): turnos con apertura/cierre y arqueo, venta por EAN-13/búsqueda/catálogo, carrito con bonificaciones, medios de pago (incluido `COMBINADO`), comprobante imprimible, reimpresión y anulación.
 
 ```
 http://localhost:3001/api/contacts
 http://localhost:3001/api/products
+http://localhost:3001/api/orders
+http://localhost:3001/api/cash
 http://localhost:3001/api/health
 ```
 
 En desarrollo, Vite proxea `/api` a `http://localhost:3001` (ver `vite.config.js`), así que el cliente usa rutas relativas.
-
-Pendiente en el cliente:
-
-- **Conciliación** y **Pedidos en tránsito**: siguen como placeholders hasta implementar el parser y los endpoints de pedidos.
 
 ### Contrato de la API
 

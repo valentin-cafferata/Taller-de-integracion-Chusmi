@@ -32,6 +32,22 @@ function toNumber(value) {
 }
 
 /**
+ * Convierte una columna JSON de MariaDB a objeto/arreglo. MySQL puede devolver
+ * el valor ya parseado o como texto según la versión/driver.
+ */
+function toJsonValue(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  return value;
+}
+
+/**
  * Fila de `ContactoCache` -> contacto del contrato de la API.
  *
  * Equivalencias: `id_contacto`/`nombre`/`telefono_wa`/`tipo`/`en_whitelist` ->
@@ -178,5 +194,137 @@ export function toOrderDetailDto(detail = {}) {
     ...summary,
     items: itemsRows.map(toOrderItemDto),
     message: toOrderMessageDto(messageRow),
+  };
+}
+
+// ----------------------------------------------------------------------------
+// Caja POS (`TurnoCaja`, `VentaPOS`, `DetalleVenta`)
+// ----------------------------------------------------------------------------
+
+function roundToCents(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Fila de `TurnoCaja` -> turno del contrato de la API.
+ */
+export function toCashShiftDto(row) {
+  if (!row) return null;
+
+  const theoretical = toNumber(row.monto_final_teorico);
+  const real = toNumber(row.monto_final_real);
+
+  return {
+    id: row.id_turno,
+    cashierName: row.usuario_cajero,
+    status: row.estado,
+    openedAt: toIsoString(row.fecha_apertura),
+    closedAt: toIsoString(row.fecha_cierre),
+    initialAmount: toNumber(row.monto_inicial),
+    theoreticalFinalAmount: theoretical,
+    realFinalAmount: real,
+    difference:
+      theoretical !== null && real !== null
+        ? roundToCents(real - theoretical)
+        : null,
+  };
+}
+
+/**
+ * Turno + resumen de ventas (sin la lista de ventas).
+ */
+export function toCashShiftSummaryDto(detail) {
+  const shift = toCashShiftDto(detail?.shiftRow);
+  if (!shift) return null;
+
+  return {
+    ...shift,
+    summary: detail?.summary ?? null,
+  };
+}
+
+/**
+ * Fila resumen de `VentaPOS` -> venta del contrato de la API.
+ */
+export function toCashSaleSummaryDto(row) {
+  if (!row) return null;
+
+  return {
+    id: row.id_venta,
+    shiftId: row.id_turno,
+    createdAt: toIsoString(row.fecha_hora),
+    paymentMethod: row.medio_pago,
+    paymentDetail: toJsonValue(row.detalle_pago),
+    total: toNumber(row.monto_total),
+    status: row.estado,
+    syncedToCrm: Boolean(row.sincronizado_crm),
+    crmId: row.id_crm ?? null,
+    itemsCount: toNumber(row.items_count) ?? 0,
+  };
+}
+
+/**
+ * Fila de `DetalleVenta` con nombre/EAN del producto -> ítem de la venta.
+ */
+export function toCashSaleItemDto(row) {
+  if (!row) return null;
+
+  const quantity = toNumber(row.cantidad);
+  const unitPrice = toNumber(row.precio_unitario);
+  const bonification = toNumber(row.bonificacion) ?? 0;
+  const grossSubtotal =
+    quantity !== null && unitPrice !== null
+      ? roundToCents(quantity * unitPrice)
+      : null;
+
+  return {
+    id: row.id_detalle_venta,
+    productId: row.id_producto,
+    productName: row.producto_nombre ?? null,
+    ean13Code: row.producto_ean13 ?? null,
+    quantity,
+    unitPrice,
+    bonification,
+    grossSubtotal,
+    subtotal:
+      grossSubtotal !== null ? roundToCents(grossSubtotal - bonification) : null,
+  };
+}
+
+/**
+ * Detalle completo de una venta: resumen + ítems + totales calculados.
+ */
+export function toCashSaleDetailDto(detail = {}) {
+  const { saleRow, itemsRows = [] } = detail ?? {};
+  const summary = toCashSaleSummaryDto(saleRow);
+  if (!summary) return null;
+
+  const items = itemsRows.map(toCashSaleItemDto);
+  const subtotal = roundToCents(
+    items.reduce((accumulator, item) => accumulator + (item.grossSubtotal ?? 0), 0)
+  );
+  const totalBonification = roundToCents(
+    items.reduce((accumulator, item) => accumulator + (item.bonification ?? 0), 0)
+  );
+
+  return {
+    ...summary,
+    items,
+    subtotal,
+    totalBonification,
+  };
+}
+
+/**
+ * Detalle de turno con resumen + ventas.
+ */
+export function toCashShiftDetailDto(detail = {}) {
+  const shift = toCashShiftDto(detail?.shiftRow);
+  if (!shift) return null;
+
+  return {
+    ...shift,
+    summary: detail?.summary ?? null,
+    sales: (detail?.salesRows ?? []).map(toCashSaleSummaryDto),
   };
 }

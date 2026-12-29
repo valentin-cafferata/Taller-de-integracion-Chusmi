@@ -1,6 +1,7 @@
 import { query } from "../database/db.js";
 import { toProductDto } from "../mappers/apiMappers.js";
-import { normalizeEan13, syncProductsFromEspo } from "../services/productSyncService.js";
+import { syncProductsFromEspo } from "../services/productSyncService.js";
+import { isValidEan13, normalizeEan13Code } from "../services/ean13.js";
 
 /**
  * GET /api/products
@@ -47,8 +48,8 @@ async function listProducts(req, res) {
  */
 async function getProductByEan(req, res) {
   try {
-    const code = normalizeEan13(req.params?.code);
-    if (!code) {
+    const code = normalizeEan13Code(req.params?.code);
+    if (!isValidEan13(code)) {
       return res.status(400).json({ ok: false, error: "Código EAN-13 inválido." });
     }
 

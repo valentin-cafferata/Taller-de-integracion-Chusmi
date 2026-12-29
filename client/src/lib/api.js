@@ -55,6 +55,67 @@ export async function listProducts() {
   return items
 }
 
+export async function getProductByEan(code) {
+  const { item } = await request(`/products/ean/${encodeURIComponent(code)}`)
+  return item
+}
+
+// ----------------------------------------------------------------------------
+// Caja POS
+// ----------------------------------------------------------------------------
+
+export async function getCurrentCashShift() {
+  const { item } = await request('/cash/shifts/current')
+  return item
+}
+
+export async function listCashShifts() {
+  const { items } = await request('/cash/shifts')
+  return items
+}
+
+export async function getCashShift(id) {
+  const { item } = await request(`/cash/shifts/${encodeURIComponent(id)}`)
+  return item
+}
+
+export async function openCashShift({ cashierName, initialAmount }) {
+  const { item } = await request('/cash/shifts', {
+    method: 'POST',
+    body: JSON.stringify({ cashierName, initialAmount }),
+  })
+  return item
+}
+
+export async function closeCashShift(id, finalRealAmount) {
+  const { item } = await request(`/cash/shifts/${encodeURIComponent(id)}/close`, {
+    method: 'POST',
+    body: JSON.stringify({ finalRealAmount }),
+  })
+  return item
+}
+
+export async function createCashSale(payload) {
+  const { item } = await request('/cash/sales', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return item
+}
+
+export async function getCashSale(id) {
+  const { item } = await request(`/cash/sales/${encodeURIComponent(id)}`)
+  return item
+}
+
+export async function voidCashSale(id) {
+  const { item } = await request(`/cash/sales/${encodeURIComponent(id)}/void`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+  return item
+}
+
 export async function listOrders(status) {
   const query = status ? `?status=${encodeURIComponent(status)}` : ''
   const { items } = await request(`/orders${query}`)

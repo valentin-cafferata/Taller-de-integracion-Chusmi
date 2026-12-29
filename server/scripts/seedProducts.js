@@ -13,6 +13,7 @@
 
 import { createEspoRecord, fetchAllEspoRecords, updateEspoRecord } from "../src/services/espocrmClient.js";
 import { syncProductsFromEspo } from "../src/services/productSyncService.js";
+import { isValidEan13 } from "../src/services/ean13.js";
 import { pool } from "../src/database/db.js";
 
 /**
@@ -91,19 +92,6 @@ const SEED_PRODUCTS = [
     minStock: 6,
   },
 ];
-
-/**
- * Valida el dígito verificador de un EAN-13 (13 dígitos, módulo 10).
- */
-function isValidEan13(code) {
-  if (!/^\d{13}$/.test(code)) return false;
-  let sum = 0;
-  for (let i = 0; i < 12; i += 1) {
-    sum += Number(code[i]) * (i % 2 === 0 ? 1 : 3);
-  }
-  const checkDigit = (10 - (sum % 10)) % 10;
-  return checkDigit === Number(code[12]);
-}
 
 async function main() {
   const invalid = SEED_PRODUCTS.filter((p) => !isValidEan13(p.ean13Code));

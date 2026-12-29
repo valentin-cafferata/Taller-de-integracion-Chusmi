@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import Sidebar, { MobileNav } from './components/Sidebar.jsx'
 import ConciliationView from './components/views/ConciliationView.jsx'
 import HistoryView from './components/views/HistoryView.jsx'
+import CashRegisterView from './components/views/CashRegisterView.jsx'
 import TransitOrdersView from './components/views/TransitOrdersView.jsx'
 import WhatsAppView from './components/views/WhatsAppView.jsx'
 import WhitelistView from './components/views/WhitelistView.jsx'
@@ -11,26 +12,37 @@ const VIEWS = {
     path: '/whatsapp/',
     title: 'WhatsApp / Escuchador',
     subtitle: 'Conectá el número de la vinoteca y monitoreá el estado del escuchador.',
+    phase: 'Fase 2 · Escuchador y pedidos',
   },
   whitelist: {
     path: '/whitelist/',
     title: 'Whitelist',
     subtitle: 'Contactos autorizados para enviar pedidos por WhatsApp.',
+    phase: 'Fase 2 · Escuchador y pedidos',
   },
   conciliacion: {
     path: '/conciliacion/',
     title: 'Bandeja de Conciliación',
     subtitle: 'Revisá los pedidos que el parser no pudo interpretar con certeza.',
+    phase: 'Fase 2 · Escuchador y pedidos',
   },
   pedidos: {
     path: '/pedidos/',
     title: 'Pedidos en Tránsito',
     subtitle: 'Seguimiento de la mercadería pendiente de recepción.',
+    phase: 'Fase 2 · Escuchador y pedidos',
   },
   historial: {
     path: '/historial/',
     title: 'Historial de Pedidos',
     subtitle: 'Consultá pedidos cerrados o cancelados, ajustá ítems y revertí stock.',
+    phase: 'Fase 2 · Escuchador y pedidos',
+  },
+  caja: {
+    path: '/caja/',
+    title: 'Caja POS',
+    subtitle: 'Abrí el turno, cargá productos por EAN o búsqueda manual y cobrá en el mostrador.',
+    phase: 'Fase 3 · Caja POS',
   },
 }
 
@@ -71,9 +83,9 @@ function App() {
           onNavigate={handleNavigate}
         />
         <main className="flex-1 p-4 md:p-8">
-          <header className="mb-6">
+          <header className="mb-6 print:hidden">
             <p className="text-xs font-semibold uppercase tracking-wider text-violet-600">
-              Fase 2 · Escuchador y pedidos
+              {current.phase ?? 'Fase 2 · Escuchador y pedidos'}
             </p>
             <h1 className="mt-1 text-2xl font-semibold text-slate-900 md:text-3xl">
               {current.title}
@@ -110,6 +122,10 @@ function App() {
             <Route
               path="/historial"
               element={<HistoryView />}
+            />
+            <Route
+              path="/caja"
+              element={<CashRegisterView />}
             />
             <Route
               path="*"

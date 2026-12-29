@@ -1,7 +1,7 @@
 ROADMAP Y PENDIENTES — TALLER ESCUCHADOR CHUSMI (VINOTECA SAKURA)
 ==================================================================
 
-ESTADO ACTUAL (actualizado al 21/12/2026)
+ESTADO ACTUAL (actualizado al 29/12/2026)
 ------------------------------------------
 INFRAESTRUCTURA
 [x] docker-compose con MariaDB (puerto 3306 expuesto), EspoCRM (8080) y espocrm-daemon.
@@ -128,7 +128,8 @@ COSAS QUE NO NOS PODEMOS OLVIDAR
 - Node >= 20 (Baileys 7 y `fetch`/`AbortSignal` lo requieren).
 - No escribir SQL directo sobre la base `espocrm`: usar siempre su API REST.
 - Decidir si el precio de venta se toma de `salePrice` o `salePriceConverted` (moneda).
-- Validar EAN-13 real (13 dígitos + dígito verificador) en la Caja, no solo como string.
+[x] Validar EAN-13 real (13 dígitos + dígito verificador) en la Caja, no solo como string
+    (hecho en Fase 3: `client/src/lib/ean13.js` y `server/src/services/ean13.js`).
 - Teléfonos: decisión tomada = **Opción 2** (ver `AGENTS.md`, sección "Validación y forma canónica de teléfonos").
   Regla: solo dígitos, 8–15, sin `+`. `client/` valida móvil AR como UX; `server/` normaliza
   en los futuros endpoints de escritura; `espocrm/` sigue siendo la autoridad de unicidad.
@@ -210,13 +211,40 @@ FASE 2 — MVP Módulo Escuchador (Front + Back conectados)
       (listado, detalle y modo ajuste sin errores de consola).
 
 ------------------------------------------------------------------
-FASE 3 — Módulo de Caja (POS)
+FASE 3 — Módulo de Caja (POS) (hecha 29/12/2026)
 ------------------------------------------------------------------
-[ ] Apertura y cierre de turno (TurnoCaja + arqueo teórico vs real).
-[ ] Pantalla de venta rápida (máx. 3 interacciones para cobrar, RNF-04).
-[ ] Lectura por pistola EAN-13 (< 1s con ProductoCache) + búsqueda predictiva.
-[ ] Carrito (unidades, bonificaciones, quitar ítems) y medios de cobro (incluyendo COMBINADO).
-[ ] Descuento de stock en EspoCRM al confirmar venta + anulación restituyendo stock + comprobante.
+[x] Apertura y cierre de turno (TurnoCaja + arqueo teórico vs real).
+[x] Pantalla de venta rápida (máx. 3 interacciones para cobrar, RNF-04).
+[x] Lectura por pistola EAN-13 (< 1s con ProductoCache) + búsqueda predictiva.
+[x] Carrito (unidades, bonificaciones, quitar ítems) y medios de cobro (incluyendo COMBINADO).
+[x] Descuento de stock en EspoCRM al confirmar venta + anulación restituyendo stock + comprobante.
+    - Backend: `cashMath.js` (puro: bonificaciones, totales, pagos y arqueo),
+      `cashService.js` (turnos y ventas transaccionales con `FOR UPDATE` de turno y
+      productos; stock en `CProduct` vía API REST + `ProductoCache`; rollback y 502 si
+      EspoCRM falla), `ean13.js`, `cashController.js` y `cashRoutes.js` montadas en
+      `/api/cash`. Endpoints: `GET /api/cash/shifts/current`, `GET /api/cash/shifts`,
+      `GET /api/cash/shifts/:id`, `POST /api/cash/shifts`, `POST /api/cash/shifts/:id/close`,
+      `POST /api/cash/sales`, `GET /api/cash/sales/:id`, `POST /api/cash/sales/:id/void`.
+      `GET /api/products/ean/:code` valida EAN-13 real (400 inválido, 404 inexistente).
+    - Reglas: un solo turno `ABIERTO` (409); venta recorta precios/stock desde
+      `ProductoCache` (nunca confía en el cliente); bonificación `MONTO` o `PORCENTAJE`
+      entero 0–100; medios `EFECTIVO`, `TARJETA_DEBITO`, `TARJETA_CREDITO`,
+      `TRANSFERENCIA`, `QR`, `COMBINADO` (partes que suman el total); efectivo con
+      recibido/vuelto; teórico de cierre = `monto_inicial` + efectivo de ventas
+      `COMPLETADA` (incluye parte efectivo de `COMBINADO`); anular solo ventas
+      `COMPLETADA` de turno `ABIERTO` (restituye stock; 409 si no aplica); sin entidad
+      `CVenta` (impacto en EspoCRM = stock de `CProduct`); cola offline
+      `ColaSincronizacion` queda para Fase 4.
+    - Frontend: `CashRegisterView.jsx` en `/caja` (navegación interna en Sidebar/MobileNav;
+      se quitó el link externo a 5174): apertura/cierre con arqueo, búsqueda + escáner,
+      catálogo clickeable (uso sin lector), carrito editable, bonificaciones, pago rápido
+      y combinado, ventas del turno, comprobante imprimible desde navegador con
+      reimpresión y anulación con `ConfirmDialog`. Solo Tailwind.
+    - Tests: `server/test/cashMath.test.js` y `server/test/ean13.test.js`;
+      `npm test` corre 49 casos. Verificado con integración HTTP real contra
+      MariaDB/EspoCRM (turno, ventas con bonificación y combinado, validaciones, anulación,
+      cierre, rollback 502 con EspoCRM caído) y flujo visual en navegador; datos de prueba
+      limpiados y stock restaurado.
 
 ------------------------------------------------------------------
 FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
@@ -234,7 +262,7 @@ FASE 5 — Pruebas reales y Despliegue final
 [ ] Seeders completos (vinos/EAN-13/contactos) y ampliar el README con la guía de despliegue.
 
 ------------------------------------------------------------------
-ESTADO DE RAMAS (21/12/2026)
+ESTADO DE RAMAS (29/12/2026)
 ------------------------------------------------------------------
 - main: estructura inicial del repositorio; alineada con el resto.
 - desarrollo: rama de integración. Backend + frontend + docs + Fase 1 Baileys.
@@ -243,6 +271,8 @@ ESTADO DE RAMAS (21/12/2026)
   seeder de productos y este roadmap).
 - Al cierre del 21/12/2026 las cuatro ramas (`main`, `desarrollo`, `valen`, `lucas`)
   quedaron apuntando al mismo commit (fast-forward de `lucas` al resto).
+- Al cierre del 29/12/2026 las cuatro ramas quedaron alineadas en el commit de
+  Fase 3 — Caja POS (`feat(cash)`).
 - Regla: features -> valen/lucas; integración -> desarrollo. No pushear a la rama personal de otro sin acordar.
 
 ------------------------------------------------------------------

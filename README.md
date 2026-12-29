@@ -94,7 +94,7 @@ npm run seed:aliases    # carga/actualiza los alias de esos vinos (idempotente)
 cd server
 npm ci
 cp .env.example .env   # completar ESPOCRM_API_KEY
-npm test               # tests del parser (node --test)
+npm test               # tests unitarios: parser, pedidos, caja y EAN-13 (node --test)
 npm start              # o: npm run dev
 ```
 
@@ -108,7 +108,7 @@ npm ci
 npm run dev
 ```
 
-Vite levanta la UI en http://localhost:5173.
+Vite levanta la UI en http://localhost:5173. La **Caja POS** es parte de esta misma SPA en http://localhost:5173/caja (ya no hay una app separada en el puerto 5174).
 
 ---
 
@@ -135,7 +135,7 @@ Vite levanta la UI en http://localhost:5173.
 | Variable | Default | Descripción |
 |---|---|---|
 | `VITE_ESPOCRM_URL` | `http://localhost:8080` | Link al CRM desde la UI |
-| `VITE_CAJA_POS_URL` | `http://localhost:5174` | Link a la caja POS |
+| `VITE_API_URL` | `/api` | Base de la API del backend (en desarrollo Vite la proxea a `http://localhost:3001`) |
 
 ---
 
@@ -161,6 +161,14 @@ Todos los endpoints responden JSON con un sobre `{ ok: true, ... }`. Los errores
 | `POST` | `/api/orders/:id/approve` | Aprueba un pedido en `REVISION_MANUAL` (compra -> `PENDIENTE_RECEPCION`; venta mayorista -> `CONFIRMADO` + stock en EspoCRM) |
 | `POST` | `/api/orders/:id/cancel` | Cancela un pedido en cualquier estado salvo `CANCELADO`; devuelve stock si estaba `CONFIRMADO`, lo descuenta si estaba `RECIBIDO` (409 si no alcanza) y conserva el historial |
 | `POST` | `/api/orders/:id/receive` | Confirma la recepción total de una compra en `PENDIENTE_RECEPCION`: suma stock en EspoCRM vía API REST y la marca `RECIBIDO` |
+| `GET` | `/api/cash/shifts/current` | Turno abierto actual con resumen de ventas (`null` si no hay) |
+| `GET` | `/api/cash/shifts` | Historial de turnos de caja |
+| `GET` | `/api/cash/shifts/:id` | Detalle de turno con ventas y resumen |
+| `POST` | `/api/cash/shifts` | Abre un turno (`{ cashierName, initialAmount }`); si ya hay uno `ABIERTO` responde 409 |
+| `POST` | `/api/cash/shifts/:id/close` | Cierra el turno y devuelve el arqueo (`{ finalRealAmount }`): teórico, real y diferencia |
+| `POST` | `/api/cash/sales` | Registra una venta (`{ shiftId, items, paymentMethod, paymentDetail }`), valida stock y lo descuenta en `CProduct` vía API REST y en `ProductoCache` |
+| `GET` | `/api/cash/sales/:id` | Detalle de venta con ítems y totales para comprobante/reimpresión |
+| `POST` | `/api/cash/sales/:id/void` | Anula una venta `COMPLETADA` del turno `ABIERTO` y restituye stock (409 si no aplica) |
 | `GET` | `/api/whatsapp/status` | Estado del escuchador de WhatsApp (Baileys) |
 | `GET` | `/api/whatsapp/qr` | QR actual como data URL (`null` si no hay QR disponible) |
 | `POST` | `/api/whatsapp/start` | Inicia el escuchador (requiere `WHATSAPP_ENABLED=true`) |
@@ -190,7 +198,9 @@ La API usa **camelCase en inglés**, con los mismos nombres que las entidades de
 ]}
 ```
 
-Los valores de enum (`type`: `PROVEEDOR` / `CLIENTE`) se mantienen en español porque son términos del dominio.
+La **Caja POS** sigue el mismo contrato: turnos con `id`, `cashierName`, `status` (`ABIERTO`/`CERRADO`), `initialAmount`, `theoreticalFinalAmount`, `realFinalAmount`, `difference` y `summary` (`salesCount`, `voidedCount`, `totalAmount`, `cashTotal`, `byPaymentMethod`); ventas con `id`, `shiftId`, `paymentMethod`, `paymentDetail`, `total`, `status` (`COMPLETADA`/`ANULADA`), `items[]` (`productId`, `productName`, `ean13Code`, `quantity`, `unitPrice`, `bonification`, `subtotal`), `subtotal` y `totalBonification`. Medios de pago: `EFECTIVO`, `TARJETA_DEBITO`, `TARJETA_CREDITO`, `TRANSFERENCIA`, `QR` y `COMBINADO`.
+
+Los valores de enum (`type`: `PROVEEDOR` / `CLIENTE`; estados y medios de pago de la caja) se mantienen en español porque son términos del dominio.
 
 ---
 
@@ -224,7 +234,8 @@ Flujo recomendado: trabajar en `valen`/`lucas`, integrar en `desarrollo`. No pus
 - **Bandeja de Conciliación (Fase 2.3):** `ConciliationView.jsx` lista los pedidos `REVISION_MANUAL`, muestra el mensaje original, permite corregir producto/cantidad/notas y aprobar o descartar. Aprobar una compra la pasa a `PENDIENTE_RECEPCION`; aprobar una venta mayorista la confirma y descuenta stock en EspoCRM vía API REST (con reversión si falla); descartar la marca `CANCELADO` conservando el historial.
 - **Pedidos en Tránsito (Fase 2.4):** `TransitOrdersView.jsx` lista los pedidos `PENDIENTE_RECEPCION`, muestra el mensaje original y la mercadería con stock actual, y confirma la recepción total. Al confirmar suma las cantidades al stock en EspoCRM vía API REST y en `ProductoCache`, y marca el pedido `RECIBIDO`; si EspoCRM falla, revierte y no cambia el estado.
 - **Historial de Pedidos (Fase 2.5):** `HistoryView.jsx` en `/historial` lista todos los pedidos con filtros por estado, tipo y búsqueda, muestra el detalle con mensaje original e ítems, permite ajustar ítems/notas con recálculo de total y cancelar cualquier pedido no cancelado. El ajuste de un `CONFIRMADO`/`RECIBIDO` y la cancelación de `CONFIRMADO`/`RECIBIDO` impactan el stock en EspoCRM vía API REST (con validación de stock y reversión si falla).
-- **Frontend:** las cinco vistas de Fase 2 (WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial) están conectadas a la API real.
-- **Próximo:** Caja POS (Fase 3).
+- **Caja POS (Fase 3):** `CashRegisterView.jsx` en `/caja` (misma SPA, navegación interna): apertura y cierre de turno con arqueo (teórico vs. real), venta rápida por EAN-13 o búsqueda/catálogo (sin escáner), carrito con cantidades y bonificaciones (`MONTO` o `PORCENTAJE` entero 0–100), pagos (`EFECTIVO` con recibido/vuelto, débito, crédito, transferencia, QR y `COMBINADO`), comprobante imprimible, reimpresión y anulación con restitución de stock. La venta impacta `CProduct` por API REST y `ProductoCache`; si EspoCRM falla responde 502 y revierte todo. La cola offline (`ColaSincronizacion`) y el SSO quedan para Fase 4.
+- **Frontend:** las cinco vistas de Fase 2 (WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial) y la Caja POS de Fase 3 están conectadas a la API real.
+- **Próximo:** Fase 4 (cola de reintentos offline, reportes, ayuda y SSO).
 
 Detalle completo en `Roadmap.txt`.
