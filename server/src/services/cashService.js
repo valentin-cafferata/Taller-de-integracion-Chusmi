@@ -1,5 +1,6 @@
 import { pool } from "../database/db.js";
 import { updateEspoRecord } from "./espocrmClient.js";
+import { enqueue, refreshOriginSyncFlag } from "./syncQueueService.js";
 import {
   calculateLine,
   calculateShiftSummary,
@@ -142,32 +143,84 @@ function parseItems(rawItems) {
 }
 
 /**
- * Aplica un cambio de stock en EspoCRM vía API REST y luego en `ProductoCache`.
- * Registra cada producto ya actualizado en `applied` para poder revertir si
- * falla un paso posterior. Mismo criterio que el flujo de pedidos.
+ * Aplica un cambio de stock en `ProductoCache` y en EspoCRM vía API REST.
+ *
+ * Resiliencia offline: si EspoCRM falla, en vez de abortar la venta/anulación
+ * se encola un trabajo `VENTA_POS / ACTUALIZAR_STOCK` por producto con el stock
+ * objetivo absoluto (`newStock`), dentro de la misma transacción local. Una vez
+ * caído Espo en esta pasada no se insiste con los demás productos (se encolan
+ * todos) para no sumar timeouts.
+ *
+ * Registra cada producto ya actualizado en Espo en `applied` para poder revertir
+ * si falla un paso posterior de la transacción. Al terminar recalcula
+ * `VentaPOS.sincronizado_crm` según si quedan trabajos pendientes.
  */
-async function applyStockDeltas(conn, productsById, deltasByProduct, applied) {
+async function applyStockDeltas(conn, productsById, deltasByProduct, applied, { saleId } = {}) {
+  // El stock objetivo es absoluto: si esta venta ya tenía trabajos pendientes
+  // (por ejemplo, una venta creada offline que ahora se anula), los nuevos
+  // valores los reemplazan. Se descartan antes de aplicar/encolar los actuales.
+  if (saleId !== undefined) {
+    await conn.execute(
+      `DELETE FROM ColaSincronizacion
+       WHERE entidad = 'VENTA_POS'
+         AND id_referencia = ?
+         AND operacion = 'ACTUALIZAR_STOCK'
+         AND estado = 'PENDIENTE'`,
+      [String(saleId)]
+    );
+  }
+
+  let espoDown = false;
+
   for (const [productId, delta] of deltasByProduct) {
     const product = productsById.get(productId);
     const previousStock = Number(product.stock_actual) || 0;
     const newStock = previousStock + delta;
 
-    try {
-      await updateEspoRecord("CProduct", productId, { currentStock: newStock });
-    } catch (error) {
-      throw new CashError(
-        502,
-        `No se pudo actualizar el stock en EspoCRM para "${product.nombre}": ${error?.message ?? error}`
-      );
+    if (!espoDown) {
+      try {
+        await updateEspoRecord("CProduct", productId, { currentStock: newStock });
+        applied.push({ productId, previousStock });
+      } catch (error) {
+        espoDown = true;
+        console.warn(
+          `[Cash] EspoCRM no disponible al actualizar stock de "${product.nombre}"; ` +
+            `se encola la sincronización (${error?.message ?? error})`
+        );
+      }
     }
 
-    applied.push({ productId, previousStock });
+    if (espoDown) {
+      if (!saleId) {
+        throw new CashError(
+          502,
+          `No se pudo actualizar el stock en EspoCRM para "${product.nombre}" y no hay venta para encolar el reintento.`
+        );
+      }
+
+      await enqueue(conn, {
+        entity: "VENTA_POS",
+        referenceId: String(saleId),
+        operation: "ACTUALIZAR_STOCK",
+        payload: {
+          productId,
+          currentStock: newStock,
+          productName: product.nombre ?? null,
+          saleId,
+        },
+      });
+    }
+
     await conn.execute(
       `UPDATE ProductoCache
        SET stock_actual = ?, ultima_sincronizacion = NOW()
        WHERE id_producto = ?`,
       [newStock, productId]
     );
+  }
+
+  if (saleId !== undefined) {
+    await refreshOriginSyncFlag(conn, "VENTA_POS", String(saleId));
   }
 }
 
@@ -382,9 +435,11 @@ export async function closeShift(id, { finalRealAmount } = {}) {
  * Registra una venta en el turno abierto:
  * - valida ítems, bonificaciones, stock y medio de pago en el servidor;
  * - toma precios de `ProductoCache` (nunca del cliente);
- * - descuenta stock en `CProduct` vía API REST de EspoCRM y en `ProductoCache`;
  * - inserta `VentaPOS` + `DetalleVenta` en la misma transacción;
- * - si EspoCRM falla, revierte lo ya aplicado y responde 502.
+ * - descuenta stock en `ProductoCache` y en `CProduct` vía API REST de EspoCRM;
+ * - si EspoCRM falla, la venta se completa igual y el stock objetivo se encola
+ *   en `ColaSincronizacion` (`VENTA_POS / ACTUALIZAR_STOCK`) para reintentar en
+ *   segundo plano; si falla un paso local posterior, revierte Espo y la transacción.
  */
 export async function createSale(payload = {}) {
   const rawItems = payload?.items;
@@ -516,15 +571,10 @@ export async function createSale(payload = {}) {
       throw error;
     }
 
-    const stockDeltas = new Map(
-      [...quantitiesByProduct].map(([productId, quantity]) => [productId, -quantity])
-    );
-    await applyStockDeltas(conn, productsById, stockDeltas, espoUpdates);
-
     const [saleResult] = await conn.execute(
       `INSERT INTO VentaPOS
          (id_turno, medio_pago, detalle_pago, monto_total, estado, sincronizado_crm)
-       VALUES (?, ?, ?, ?, 'COMPLETADA', TRUE)`,
+       VALUES (?, ?, ?, ?, 'COMPLETADA', FALSE)`,
       [
         shift.id_turno,
         payment.paymentMethod,
@@ -549,6 +599,11 @@ export async function createSale(payload = {}) {
       );
     }
 
+    const stockDeltas = new Map(
+      [...quantitiesByProduct].map(([productId, quantity]) => [productId, -quantity])
+    );
+    await applyStockDeltas(conn, productsById, stockDeltas, espoUpdates, { saleId });
+
     await conn.commit();
     espoUpdates = [];
     return await loadSaleDetail(pool, saleId);
@@ -572,8 +627,10 @@ export async function getSaleDetail(id) {
 
 /**
  * Anula una venta `COMPLETADA` de un turno `ABIERTO`: restituye stock en
- * EspoCRM vía API REST y en `ProductoCache`, y marca la venta `ANULADA`
- * conservándola para auditoría. Ventas de turnos cerrados -> 409.
+ * `ProductoCache` y en EspoCRM vía API REST, y marca la venta `ANULADA`
+ * conservándola para auditoría. Si EspoCRM falla, la anulación se completa
+ * igual y el stock objetivo se encola en `ColaSincronizacion`.
+ * Ventas de turnos cerrados -> 409.
  */
 export async function voidSale(id) {
   const conn = await pool.getConnection();
@@ -653,7 +710,9 @@ export async function voidSale(id) {
       stockDeltas.set(row.id_producto, quantity);
     }
 
-    await applyStockDeltas(conn, productsById, stockDeltas, espoUpdates);
+    await applyStockDeltas(conn, productsById, stockDeltas, espoUpdates, {
+      saleId: sale.id_venta,
+    });
     await conn.execute(
       "UPDATE VentaPOS SET estado = 'ANULADA' WHERE id_venta = ?",
       [id]

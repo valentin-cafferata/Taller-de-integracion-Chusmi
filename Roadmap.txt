@@ -220,8 +220,9 @@ FASE 3 — Módulo de Caja (POS) (hecha 29/12/2026)
 [x] Descuento de stock en EspoCRM al confirmar venta + anulación restituyendo stock + comprobante.
     - Backend: `cashMath.js` (puro: bonificaciones, totales, pagos y arqueo),
       `cashService.js` (turnos y ventas transaccionales con `FOR UPDATE` de turno y
-      productos; stock en `CProduct` vía API REST + `ProductoCache`; rollback y 502 si
-      EspoCRM falla), `ean13.js`, `cashController.js` y `cashRoutes.js` montadas en
+      productos; stock en `CProduct` vía API REST + `ProductoCache`; si EspoCRM falla,
+      la venta/anulación se completa igual y encola `VENTA_POS / ACTUALIZAR_STOCK`),
+      `ean13.js`, `cashController.js` y `cashRoutes.js` montadas en
       `/api/cash`. Endpoints: `GET /api/cash/shifts/current`, `GET /api/cash/shifts`,
       `GET /api/cash/shifts/:id`, `POST /api/cash/shifts`, `POST /api/cash/shifts/:id/close`,
       `POST /api/cash/sales`, `GET /api/cash/sales/:id`, `POST /api/cash/sales/:id/void`.
@@ -233,18 +234,20 @@ FASE 3 — Módulo de Caja (POS) (hecha 29/12/2026)
       recibido/vuelto; teórico de cierre = `monto_inicial` + efectivo de ventas
       `COMPLETADA` (incluye parte efectivo de `COMBINADO`); anular solo ventas
       `COMPLETADA` de turno `ABIERTO` (restituye stock; 409 si no aplica); sin entidad
-      `CVenta` (impacto en EspoCRM = stock de `CProduct`); cola offline
-      `ColaSincronizacion` queda para Fase 4.
+      `CVenta` (impacto en EspoCRM = stock de `CProduct`); venta y anulación integradas
+      a la cola offline `ColaSincronizacion` (Fase 4).
     - Frontend: `CashRegisterView.jsx` en `/caja` (navegación interna en Sidebar/MobileNav;
       se quitó el link externo a 5174): apertura/cierre con arqueo, búsqueda + escáner,
       catálogo clickeable (uso sin lector), carrito editable, bonificaciones, pago rápido
       y combinado, ventas del turno, comprobante imprimible desde navegador con
       reimpresión y anulación con `ConfirmDialog`. Solo Tailwind.
     - Tests: `server/test/cashMath.test.js` y `server/test/ean13.test.js`;
-      `npm test` corre 49 casos. Verificado con integración HTTP real contra
-      MariaDB/EspoCRM (turno, ventas con bonificación y combinado, validaciones, anulación,
-      cierre, rollback 502 con EspoCRM caído) y flujo visual en navegador; datos de prueba
-      limpiados y stock restaurado.
+      verificado con integración HTTP real contra MariaDB/EspoCRM (turno, ventas con
+      bonificación y combinado, validaciones, anulación, cierre) y flujo visual en
+      navegador; datos de prueba limpiados y stock restaurado. Integración offline
+      verificada simulando EspoCRM caído: venta/anulación completadas, stock local
+      actualizado, trabajo `VENTA_POS / ACTUALIZAR_STOCK` encolado y procesado al volver
+      el CRM (stock de `CProduct` y `sincronizado_crm` sincronizados).
 
 ------------------------------------------------------------------
 FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
@@ -260,8 +263,13 @@ FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
       `POST /api/sync-queue/:id/retry`. DTO camelCase en `apiMappers.toSyncQueueItemDto`.
     - Pedidos: `applyStockDeltas` encola stock por producto si EspoCRM falla y la operación
       local (aprobar venta, recibir compra, ajustar/cancelar) se completa igual.
-    - Tests: `syncQueue.test.js` (11 casos; `npm test` = 39). Integración verificada contra
-      MariaDB/EspoCRM y con EspoCRM simulado caído; limpieza total de datos de prueba.
+    - Caja POS: `createSale` y `voidSale` encolan `VENTA_POS / ACTUALIZAR_STOCK` con el
+      stock objetivo absoluto dentro de la transacción local; `VentaPOS.sincronizado_crm`
+      refleja si quedan trabajos pendientes. La sincronización de productos no pisa el
+      `stock_actual` local de productos con trabajos de stock `PENDIENTE`/`ERROR`.
+    - Tests: `syncQueue.test.js` (12 casos; `npm test` global suma pedidos, Caja, cola y
+      reportes). Integración verificada contra MariaDB/EspoCRM y con EspoCRM simulado caído;
+      limpieza total de datos de prueba.
 [x] Reportes y estadísticas (hecho 29/12/2026; CU-01..CU-08):
     - `reportLogic.js` (puro): catálogo, columnas en español, validación de filtros por
       reporte (fechas, estado, entidad, origen, tipo, búsqueda), métricas de proveedores,

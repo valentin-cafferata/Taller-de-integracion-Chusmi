@@ -94,6 +94,39 @@ test("executeJob ACTUALIZAR_STOCK actualiza CProduct con el stock objetivo absol
   assert.deepEqual(result, { espoId: "p1" });
 });
 
+test("executeJob ACTUALIZAR_STOCK de VENTA_POS acepta el payload de Caja con stock absoluto", async () => {
+  const calls = [];
+  const espo = {
+    updateEspoRecord: async (...args) => {
+      calls.push(args);
+      return { id: args[1] };
+    },
+    createEspoRecord: async () => {
+      throw new Error("no debería crear");
+    },
+    deleteEspoRecord: async () => {
+      throw new Error("no debería borrar");
+    },
+  };
+
+  const result = await executeJob(
+    {
+      entidad: "VENTA_POS",
+      operacion: "ACTUALIZAR_STOCK",
+      payload: {
+        productId: "p2",
+        currentStock: 5,
+        productName: "Catena Zapata Malbec",
+        saleId: 7,
+      },
+    },
+    { espo }
+  );
+
+  assert.deepEqual(calls, [["CProduct", "p2", { currentStock: 5 }]]);
+  assert.deepEqual(result, { espoId: "p2" });
+});
+
 test("executeJob CREAR crea el registro en Espo y devuelve el crmId", async () => {
   const calls = [];
   const espo = {
