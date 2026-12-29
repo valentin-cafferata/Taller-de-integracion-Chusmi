@@ -247,7 +247,7 @@ function ConciliationView() {
       setNotes('')
       setNotice(
         item.orderType === 'VENTA_MAYORISTA'
-          ? `Pedido #${item.id} aprobado: venta mayorista CONFIRMADA y stock descontado en EspoCRM.`
+          ? `Pedido #${item.id} aprobado: venta mayorista CONFIRMADA y stock actualizado (si EspoCRM no respondía, queda en cola de sincronización).`
           : `Pedido #${item.id} aprobado: pasó a Pedidos en Tránsito (PENDIENTE_RECEPCION).`,
       )
     } catch (err) {
@@ -626,9 +626,10 @@ function ConciliationView() {
 
                   {detail.orderType === 'VENTA_MAYORISTA' && (
                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                      Al aprobar esta venta mayorista se descuenta el stock en EspoCRM (vía API
-                      REST) y el pedido queda CONFIRMADO. Si no hay stock suficiente o EspoCRM no
-                      responde, no se aprueba.
+                      Al aprobar esta venta mayorista se descuenta el stock y el pedido queda
+                      CONFIRMADO. Se sincroniza con EspoCRM (vía API REST); si no responde, la
+                      sincronización queda en cola y se reintenta automáticamente. Si no hay stock
+                      suficiente, no se aprueba.
                     </p>
                   )}
                   {detail.orderType === 'COMPRA_PROVEEDOR' && (
@@ -695,7 +696,7 @@ function ConciliationView() {
           title="Aprobar pedido"
           message={
             detail.orderType === 'VENTA_MAYORISTA'
-              ? `¿Aprobar el pedido #${detail.id}? Se confirmará la venta mayorista y se descontará stock en EspoCRM por ${formatCurrency(draftTotal)}.`
+              ? `¿Aprobar el pedido #${detail.id}? Se confirmará la venta mayorista y se descontará stock por ${formatCurrency(draftTotal)} (se sincroniza con EspoCRM; si está caído, queda en cola).`
               : `¿Aprobar el pedido #${detail.id}? Pasará a Pedidos en Tránsito (PENDIENTE_RECEPCION).`
           }
           confirmLabel={saving ? 'Aprobando…' : 'Sí, aprobar'}

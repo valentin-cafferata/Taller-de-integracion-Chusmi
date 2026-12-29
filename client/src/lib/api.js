@@ -174,3 +174,33 @@ export function startWhatsApp() {
 export function stopWhatsApp() {
   return request('/whatsapp/stop', { method: 'POST' })
 }
+
+function buildQuery(params = {}) {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      search.set(key, value)
+    }
+  }
+  const queryString = search.toString()
+  return queryString ? `?${queryString}` : ''
+}
+
+export async function listReports() {
+  const { items } = await request('/reports')
+  return items
+}
+
+export async function getReport(reportKey, filters = {}) {
+  const { report } = await request(
+    `/reports/${encodeURIComponent(reportKey)}${buildQuery(filters)}`,
+  )
+  return report
+}
+
+export function getReportExportUrl(reportKey, format, filters = {}) {
+  return `${BASE}/reports/${encodeURIComponent(reportKey)}/export${buildQuery({
+    ...filters,
+    format,
+  })}`
+}

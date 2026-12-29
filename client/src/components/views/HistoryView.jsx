@@ -58,9 +58,9 @@ const ADJUST_WARNINGS = {
   PENDIENTE_RECEPCION:
     'Ajustar acá recalcula el total sin mover stock; las cantidades nuevas se aplicarán al confirmar la recepción.',
   CONFIRMADO:
-    'Ajustar esta venta confirmada impacta en EspoCRM: más cantidad descuenta stock y menos cantidad lo devuelve. Si no hay stock suficiente, no se guarda.',
+    'Ajustar esta venta confirmada impacta el stock (se sincroniza con EspoCRM; si no responde, queda en cola): más cantidad descuenta stock y menos cantidad lo devuelve. Si no hay stock suficiente, no se guarda.',
   RECIBIDO:
-    'Ajustar esta compra recibida impacta en EspoCRM: más cantidad suma stock y menos cantidad lo descuenta. Si no hay stock suficiente para descontar, no se guarda.',
+    'Ajustar esta compra recibida impacta el stock (se sincroniza con EspoCRM; si no responde, queda en cola): más cantidad suma stock y menos cantidad lo descuenta. Si no hay stock suficiente para descontar, no se guarda.',
 }
 
 const CANCEL_REASON = 'Cancelado desde el Historial.'
@@ -108,10 +108,10 @@ function toDraftItem(item) {
 
 function buildCancelMessage(order) {
   if (order.status === 'CONFIRMADO') {
-    return `¿Cancelar el pedido #${order.id}? Se devolverá al stock en EspoCRM la mercadería de esta venta mayorista y el pedido quedará CANCELADO.`
+    return `¿Cancelar el pedido #${order.id}? Se devolverá al stock la mercadería de esta venta mayorista (se sincroniza con EspoCRM; si no responde, queda en cola) y el pedido quedará CANCELADO.`
   }
   if (order.status === 'RECIBIDO') {
-    return `¿Cancelar el pedido #${order.id}? Se descontará del stock en EspoCRM la mercadería recibida y el pedido quedará CANCELADO. Si no hay stock suficiente, no se cancela.`
+    return `¿Cancelar el pedido #${order.id}? Se descontará del stock la mercadería recibida (se sincroniza con EspoCRM; si no responde, queda en cola) y el pedido quedará CANCELADO. Si no hay stock suficiente, no se cancela.`
   }
   if (order.status === 'PENDIENTE_RECEPCION') {
     return `¿Cancelar el pedido #${order.id}? Pasará a CANCELADO sin mover stock y se conservará el historial.`
@@ -325,7 +325,7 @@ function HistoryView() {
       await refreshOrders()
       setNotice(
         STOCK_AFFECTED_STATUSES.has(item.status)
-          ? `Ajuste del pedido #${item.id} guardado y stock actualizado en EspoCRM.`
+          ? `Ajuste del pedido #${item.id} guardado y stock actualizado (si EspoCRM no respondía, queda en cola de sincronización).`
           : `Ajuste del pedido #${item.id} guardado.`,
       )
     } catch (err) {
@@ -353,9 +353,9 @@ function HistoryView() {
       setNotes('')
       setNotice(
         statusBefore === 'CONFIRMADO'
-          ? `Pedido #${orderId} cancelado: se devolvió el stock a EspoCRM y quedó CANCELADO.`
+          ? `Pedido #${orderId} cancelado: se devolvió el stock y quedó CANCELADO (si EspoCRM no respondía, queda en cola).`
           : statusBefore === 'RECIBIDO'
-            ? `Pedido #${orderId} cancelado: se descontó el stock recibido en EspoCRM y quedó CANCELADO.`
+            ? `Pedido #${orderId} cancelado: se descontó el stock recibido y quedó CANCELADO (si EspoCRM no respondía, queda en cola).`
             : `Pedido #${orderId} cancelado (CANCELADO). El historial se conserva.`,
       )
     } catch (err) {
@@ -878,7 +878,7 @@ function HistoryView() {
                   <>
                     <span className="text-xs text-slate-400">
                       {detail.status === 'CONFIRMADO' || detail.status === 'RECIBIDO'
-                        ? 'Al guardar se actualiza el stock en EspoCRM.'
+                        ? 'Al guardar se actualiza el stock (sincronizado con EspoCRM; si está caído, queda en cola).'
                         : 'Sin movimiento de stock.'}
                     </span>
                     <div className="flex flex-col-reverse gap-2 sm:flex-row">

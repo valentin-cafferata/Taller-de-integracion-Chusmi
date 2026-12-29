@@ -143,7 +143,7 @@ function TransitOrdersView() {
       setSelectedId(null)
       setDetail(null)
       setNotice(
-        `Pedido #${item.id} recibido: el stock se actualizó en EspoCRM y el pedido quedó RECIBIDO.`,
+        `Pedido #${item.id} recibido: el pedido quedó RECIBIDO y el stock se actualizó (si EspoCRM no respondía, queda en cola de sincronización).`,
       )
     } catch (err) {
       setError(`No se pudo confirmar la recepción del pedido #${selectedId}: ${err.message}`)
@@ -407,9 +407,9 @@ function TransitOrdersView() {
                   </div>
 
                   <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
-                    Al confirmar la recepción se suma la mercadería al stock en EspoCRM (vía API
-                    REST) y el pedido queda RECIBIDO. Si EspoCRM no responde, no se modifica el
-                    stock ni el estado.
+                    Al confirmar la recepción se suma la mercadería al stock y el pedido queda
+                    RECIBIDO. Se sincroniza con EspoCRM (vía API REST); si no responde, la
+                    sincronización queda en cola y se reintenta automáticamente.
                   </p>
 
                   {error && (
@@ -453,7 +453,7 @@ function TransitOrdersView() {
           title="Confirmar recepción"
           message={`¿Confirmar la recepción del pedido #${detail.id}? Se sumarán ${totalUnits} ${
             totalUnits === 1 ? 'unidad' : 'unidades'
-          } al stock en EspoCRM y el pedido quedará RECIBIDO.`}
+          } al stock y el pedido quedará RECIBIDO (se sincroniza con EspoCRM; si está caído, queda en cola).`}
           confirmLabel={receiving ? 'Confirmando…' : 'Sí, recibir'}
           cancelLabel="Cancelar"
           disabled={receiving}

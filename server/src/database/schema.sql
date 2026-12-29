@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS Pedido (
   sincronizado_crm BOOLEAN NOT NULL DEFAULT FALSE,
   id_crm VARCHAR(36) NULL,
   fecha_creacion DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  fecha_recepcion DATETIME NULL,
   fecha_actualizacion DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id_pedido),
   KEY idx_pedido_estado (estado, fecha_creacion),

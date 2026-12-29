@@ -7,12 +7,15 @@ import { pool, testConnection } from "./database/db.js";
 import { syncContactsFromEspo } from "./services/contactSyncService.js";
 import { syncProductsFromEspo } from "./services/productSyncService.js";
 import { startWhatsApp, stopWhatsApp } from "./services/whatsappService.js";
+import { startSyncWorker, stopSyncWorker } from "./services/syncQueueService.js";
 import healthRoutes from "./routes/healthRoutes.js";
 import contactsRoutes from "./routes/contactsRoutes.js";
 import productsRoutes from "./routes/productsRoutes.js";
 import ordersRoutes from "./routes/ordersRoutes.js";
 import cashRoutes from "./routes/cashRoutes.js";
 import whatsappRoutes from "./routes/whatsappRoutes.js";
+import syncQueueRoutes from "./routes/syncQueueRoutes.js";
+import reportsRoutes from "./routes/reportsRoutes.js";
 
 const PORT = env.port;
 
@@ -28,6 +31,8 @@ export function createApp() {
   app.use("/api/orders", ordersRoutes);
   app.use("/api/cash", cashRoutes);
   app.use("/api/whatsapp", whatsappRoutes);
+  app.use("/api/sync-queue", syncQueueRoutes);
+  app.use("/api/reports", reportsRoutes);
 
   app.use((req, res) => {
     res.status(404).json({ ok: false, error: "Ruta no encontrada." });
@@ -83,6 +88,11 @@ export async function startServer() {
     console.warn("[Sync] Error inesperado en la sincronización inicial:", err?.message);
   });
 
+  // Worker de la cola offline: reintenta contra EspoCRM las operaciones que
+  // quedaron pendientes (pedidos, ventas POS, stock) sin bloquear el arranque.
+  console.log("[SyncQueue] Worker de reintentos iniciado en segundo plano...");
+  startSyncWorker();
+
   // WhatsApp también arranca de forma no bloqueante: si está deshabilitado
   // (WHATSAPP_ENABLED=false) o falla, el servidor y la Caja siguen operando.
   if (env.whatsapp.enabled) {
@@ -99,6 +109,10 @@ export async function startServer() {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[Server] Recibido ${signal}, cerrando servidor...`);
+
+    await stopSyncWorker().catch((err) => {
+      console.warn("[SyncQueue] Error al detener el worker:", err?.message);
+    });
 
     await stopWhatsApp().catch((err) => {
       console.warn("[WhatsApp] Error al detener el escuchador:", err?.message);

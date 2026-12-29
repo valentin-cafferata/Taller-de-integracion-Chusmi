@@ -4,6 +4,7 @@ import {
   aggregateQuantities,
   computeStockAdjustmentDeltas,
 } from "./orderStockMath.js";
+import { enqueue, refreshOriginSyncFlag } from "./syncQueueService.js";
 
 const EDITABLE_STATUS = "REVISION_MANUAL";
 const STOCK_AFFECTED_STATUSES = new Set(["CONFIRMADO", "RECIBIDO"]);
@@ -23,7 +24,7 @@ const ORDER_SUMMARY_SELECT = `
          c.nombre AS contacto_nombre, c.telefono_wa AS contacto_telefono_wa,
          p.tipo_orden, p.estado, p.monto_total, p.observaciones,
          p.sincronizado_crm, p.id_crm,
-         p.fecha_creacion, p.fecha_actualizacion,
+         p.fecha_creacion, p.fecha_recepcion, p.fecha_actualizacion,
          (SELECT COUNT(*) FROM DetallePedido d WHERE d.id_pedido = p.id_pedido) AS items_count
   FROM Pedido p
   LEFT JOIN ContactoCache c ON c.id_contacto = p.id_contacto
@@ -290,8 +291,10 @@ export async function getOrderDetail(id) {
  * - `REVISION_MANUAL` / `PENDIENTE_RECEPCION`: sin impacto en stock.
  * - `CONFIRMADO` (venta mayorista) / `RECIBIDO` (compra): calcula el delta de
  *   stock por producto contra el detalle previo, valida stock suficiente si
- *   corresponde y lo aplica en EspoCRM vía API REST + `ProductoCache` dentro de
- *   la misma transacción. Si EspoCRM falla, revierte lo ya aplicado.
+ *   corresponde y lo aplica en `ProductoCache` dentro de la misma transacción,
+ *   intentando actualizar `CProduct` en EspoCRM vía API REST. Si EspoCRM no
+ *   responde, encola el stock objetivo en `ColaSincronizacion` (Fase 4) y la
+ *   operación local se completa igual.
  * - `CANCELADO`: rechaza con 409.
  *
  * Recalcula `monto_total` con los precios actuales de `ProductoCache`.
@@ -391,7 +394,7 @@ export async function updateOrderItems(id, rawItems, { notes } = {}) {
         }
       }
 
-      await applyStockDeltas(conn, productsById, deltas, espoUpdates);
+      await applyStockDeltas(conn, productsById, deltas, espoUpdates, { orderId: id });
     } else {
       const resolved = await resolveSuppliedItems(conn, rawItems);
       items = resolved.items;
@@ -429,32 +432,70 @@ export async function updateOrderItems(id, rawItems, { notes } = {}) {
 
 /**
  * Aplica un cambio de stock (delta negativo para ventas, positivo para
- * recepciones) en EspoCRM vía API REST y luego en `ProductoCache`.
- * Registra cada producto ya actualizado en `applied` para poder revertir si
- * falla un paso posterior.
+ * recepciones) en `ProductoCache` y en EspoCRM vía API REST.
+ *
+ * Resiliencia offline: si EspoCRM falla, en vez de abortar la operación se
+ * encola un trabajo `PEDIDO / ACTUALIZAR_STOCK` por producto con el stock
+ * objetivo absoluto (`newStock`), dentro de la misma transacción local. Una vez
+ * caído Espo en esta pasada no se insiste con los demás productos (se encolan
+ * todos) para no sumar timeouts.
+ *
+ * Registra cada producto ya actualizado en Espo en `applied` para poder revertir
+ * si falla un paso posterior de la transacción. Al terminar recalcula
+ * `Pedido.sincronizado_crm` según si quedan trabajos pendientes.
  */
-async function applyStockDeltas(conn, productsById, deltasByProduct, applied) {
+async function applyStockDeltas(conn, productsById, deltasByProduct, applied, { orderId } = {}) {
+  let espoDown = false;
+
   for (const [productId, delta] of deltasByProduct) {
     const product = productsById.get(productId);
     const previousStock = Number(product.stock_actual) || 0;
     const newStock = previousStock + delta;
 
-    try {
-      await updateEspoRecord("CProduct", productId, { currentStock: newStock });
-    } catch (error) {
-      throw new OrderError(
-        502,
-        `No se pudo actualizar el stock en EspoCRM para "${product.nombre}": ${error?.message ?? error}`
-      );
+    if (!espoDown) {
+      try {
+        await updateEspoRecord("CProduct", productId, { currentStock: newStock });
+        applied.push({ productId, previousStock });
+      } catch (error) {
+        espoDown = true;
+        console.warn(
+          `[Orders] EspoCRM no disponible al actualizar stock de "${product.nombre}"; ` +
+            `se encola la sincronización (${error?.message ?? error})`
+        );
+      }
     }
 
-    applied.push({ productId, previousStock });
+    if (espoDown) {
+      if (!orderId) {
+        throw new OrderError(
+          502,
+          `No se pudo actualizar el stock en EspoCRM para "${product.nombre}" y no hay pedido para encolar el reintento.`
+        );
+      }
+
+      await enqueue(conn, {
+        entity: "PEDIDO",
+        referenceId: String(orderId),
+        operation: "ACTUALIZAR_STOCK",
+        payload: {
+          productId,
+          currentStock: newStock,
+          productName: product.nombre ?? null,
+          orderId,
+        },
+      });
+    }
+
     await conn.execute(
       `UPDATE ProductoCache
        SET stock_actual = ?, ultima_sincronizacion = NOW()
        WHERE id_producto = ?`,
       [newStock, productId]
     );
+  }
+
+  if (orderId !== undefined) {
+    await refreshOriginSyncFlag(conn, "PEDIDO", String(orderId));
   }
 }
 
@@ -482,8 +523,9 @@ async function restoreStockDeltas(applied) {
 /**
  * Aprueba un pedido en `REVISION_MANUAL`.
  * - `COMPRA_PROVEEDOR` -> `PENDIENTE_RECEPCION` (sin stock todavía).
- * - `VENTA_MAYORISTA` -> `CONFIRMADO`, descontando stock en EspoCRM vía API REST
- *   y en `ProductoCache`. Si EspoCRM falla, revierte lo ya actualizado y no aprueba.
+ * - `VENTA_MAYORISTA` -> `CONFIRMADO`, descontando stock en `ProductoCache` y en
+ *   EspoCRM vía API REST. Si EspoCRM falla, el descuento se encola para
+ *   reintentar en segundo plano y el pedido igual se aprueba.
  *
  * Si se recibe `items`, primero reemplaza el detalle del pedido (edición + aprobación
  * en una misma transacción). Si no, usa los ítems guardados.
@@ -544,7 +586,7 @@ export async function approveOrder(id, { items: rawItems } = {}) {
       const deltasByProduct = new Map(
         [...quantitiesByProduct].map(([productId, quantity]) => [productId, -quantity])
       );
-      await applyStockDeltas(conn, productsById, deltasByProduct, espoUpdates);
+      await applyStockDeltas(conn, productsById, deltasByProduct, espoUpdates, { orderId: id });
     }
 
     if (replaceItems) {
@@ -576,8 +618,9 @@ export async function approveOrder(id, { items: rawItems } = {}) {
 /**
  * Confirma la recepción total de un pedido `COMPRA_PROVEEDOR` en
  * `PENDIENTE_RECEPCION`: suma las cantidades de todos los ítems al stock en
- * EspoCRM vía API REST y en `ProductoCache`, y marca el pedido `RECIBIDO`.
- * Si EspoCRM falla, revierte lo ya actualizado y no cambia el estado.
+ * `ProductoCache` y en EspoCRM vía API REST, y marca el pedido `RECIBIDO`.
+ * Si EspoCRM falla, encola el stock objetivo para reintentar después y el
+ * pedido igual pasa a `RECIBIDO`.
  */
 export async function receiveOrder(id) {
   const conn = await pool.getConnection();
@@ -614,10 +657,10 @@ export async function receiveOrder(id) {
     const { items, productsById } = await resolveExistingItems(conn, id);
     const quantitiesByProduct = aggregateQuantities(items);
 
-    await applyStockDeltas(conn, productsById, quantitiesByProduct, espoUpdates);
+    await applyStockDeltas(conn, productsById, quantitiesByProduct, espoUpdates, { orderId: id });
 
     await conn.execute(
-      "UPDATE Pedido SET estado = 'RECIBIDO' WHERE id_pedido = ?",
+      "UPDATE Pedido SET estado = 'RECIBIDO', fecha_recepcion = NOW() WHERE id_pedido = ?",
       [id]
     );
 
@@ -643,7 +686,7 @@ export async function receiveOrder(id) {
  *   alcanza, responde 409 sin cambios.
  * Conserva el historial y el `LogMensaje`, y agrega el motivo a
  * `observaciones` sin pisar las previas. Si EspoCRM falla al revertir el
- * stock, deshace lo ya aplicado en EspoCRM y la transacción (`502`).
+ * stock, el ajuste se encola para reintentar en segundo plano.
  */
 export async function cancelOrder(id, { reason } = {}) {
   const conn = await pool.getConnection();
@@ -708,7 +751,7 @@ export async function cancelOrder(id, { reason } = {}) {
         }
       }
 
-      await applyStockDeltas(conn, productsById, deltasByProduct, espoUpdates);
+      await applyStockDeltas(conn, productsById, deltasByProduct, espoUpdates, { orderId: id });
     }
 
     const currentNotes = String(order.observaciones ?? "").trim();

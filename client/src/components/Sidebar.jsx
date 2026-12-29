@@ -7,6 +7,7 @@ const NAV_ITEMS = [
   { id: 'pedidos', label: 'Pedidos en Tránsito', Icon: TruckIcon },
   { id: 'historial', label: 'Historial', Icon: HistoryIcon },
   { id: 'caja', label: 'Caja POS', Icon: CardIcon },
+  { id: 'reportes', label: 'Reportes', Icon: ChartIcon },
 ]
 
 const EXTERNAL_ITEMS = [
@@ -113,7 +114,7 @@ export default function Sidebar({ activeView, onNavigate }) {
       </nav>
 
       <div className="border-t border-slate-200 p-4">
-        <p className="text-xs font-medium text-slate-500">Fases 1–3 · Operación</p>
+        <p className="text-xs font-medium text-slate-500">Fases 1–4 · Operación y reportes</p>
         <p className="mt-1 text-xs text-slate-400">Conectado a MariaDB y EspoCRM</p>
       </div>
     </aside>
@@ -219,6 +220,23 @@ function HistoryIcon(props) {
       <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
       <path d="M3 3v5h5" />
       <path d="M12 7v5l3 2" />
+    </svg>
+  )
+}
+
+function ChartIcon(props) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M4 20V4M4 20h16" />
+      <path d="M8 16v-4M12 16V8M16 16v-6M20 16v-8" />
     </svg>
   )
 }

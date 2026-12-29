@@ -249,8 +249,36 @@ FASE 3 — Módulo de Caja (POS) (hecha 29/12/2026)
 ------------------------------------------------------------------
 FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
 ------------------------------------------------------------------
-[ ] Cola de reintentos offline (ColaSincronizacion) cuando EspoCRM esté caído + backup manual.
-[ ] Reportes (auditoría de mensajes, alias, errores, métricas, historial) exportables a .xls/.csv con logo.
+[x] Cola de reintentos offline (ColaSincronizacion) cuando EspoCRM esté caído (hecho 29/12/2026):
+    - `syncQueueLogic.js` (puro): backoff exponencial, validación de payload y ejecución de
+      trabajos (`ACTUALIZAR_STOCK` con stock objetivo absoluto idempotente, `CREAR`, `ANULAR`).
+    - `syncQueueService.js`: `enqueue` dentro de la transacción del negocio (outbox),
+      `processPendingJobs` FIFO con backoff (`TIMESTAMPDIFF` sobre `updated_at`), `PROCESADO`
+      con `id_crm` y `sincronizado_crm`, `ERROR` tras 8 intentos (`ultimo_error`), `retryJob`.
+    - Worker en segundo plano (`startSyncWorker` en `index.js`, `SYNC_QUEUE_INTERVAL_MS`,
+      sin solaparse) y endpoints `GET /api/sync-queue`, `POST /api/sync-queue/process`,
+      `POST /api/sync-queue/:id/retry`. DTO camelCase en `apiMappers.toSyncQueueItemDto`.
+    - Pedidos: `applyStockDeltas` encola stock por producto si EspoCRM falla y la operación
+      local (aprobar venta, recibir compra, ajustar/cancelar) se completa igual.
+    - Tests: `syncQueue.test.js` (11 casos; `npm test` = 39). Integración verificada contra
+      MariaDB/EspoCRM y con EspoCRM simulado caído; limpieza total de datos de prueba.
+[x] Reportes y estadísticas (hecho 29/12/2026; CU-01..CU-08):
+    - `reportLogic.js` (puro): catálogo, columnas en español, validación de filtros por
+      reporte (fechas, estado, entidad, origen, tipo, búsqueda), métricas de proveedores,
+      CSV UTF-8 con BOM y XLS HTML con logo base64, estilos, filtros y resumen.
+    - `reportService.js`: seis reportes sobre la BD local con tope de 2000 filas —
+      `messages` (LogMensaje), `sync-status` (ColaSincronizacion + sincronizado_crm),
+      `aliases` (AliasProducto), `errors` (mensajes + cola CRM), `suppliers` (frecuencia,
+      tasa de fallo y demora promedio con `Pedido.fecha_recepcion`) y `orders` (historial).
+    - Endpoints `GET /api/reports`, `GET /api/reports/:report` y
+      `GET /api/reports/:report/export?format=xls|csv`; DTOs camelCase en `apiMappers.js`.
+    - Migración local: `Pedido.fecha_recepcion DATETIME NULL` (en `schema.sql`); `receiveOrder`
+      la setea con `NOW()`. Aplicar el `ALTER TABLE` en bases existentes.
+    - Logo genérico en `server/assets/logo.png` (configurable con `REPORT_LOGO_PATH`); se
+      reemplaza por el oficial cuando esté disponible.
+    - Frontend: `ReportsView.jsx` en `/reportes` (pestañas, filtros, resumen, tabla y
+      descarga .xls/.csv). `npm test` = 51 casos; integración HTTP verificada con limpieza.
+[ ] Backup manual de BD (pendiente).
 [ ] Módulo Ayuda/Documentación (mensajes ignorados/interceptados y alertas de conexión).
 [ ] Control de acceso con SSO Google (OAuth 2.0 / OpenID Connect).
 
@@ -294,3 +322,7 @@ NOTAS PARA EL EQUIPO (al hacer git pull)
   `server/` (idempotente; 32 alias para los 10 vinos).
 - Tests del parser: `npm test` en `server/` (usa `node --test test/*.test.js`; no ejecuta
   `server/test-crm.js`, que modifica stock real en EspoCRM).
+- Reportes: tras este pull, aplicar una vez en `sakura_middleware`
+  `ALTER TABLE Pedido ADD COLUMN fecha_recepcion DATETIME NULL AFTER id_crm;` (también está
+  en `schema.sql`). El logo de `.xls` es genérico (`server/assets/logo.png`); para cambiarlo,
+  reemplazar el archivo o definir `REPORT_LOGO_PATH` en `server/.env`.

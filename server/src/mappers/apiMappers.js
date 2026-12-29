@@ -11,6 +11,8 @@
  * (`PROVEEDOR` / `CLIENTE`), porque son términos del dominio.
  */
 
+import { computeSupplierMetrics } from "../services/reportLogic.js";
+
 /**
  * Convierte un DATETIME de MariaDB a ISO 8601.
  * Devuelve null si el valor falta o no es una fecha válida.
@@ -29,22 +31,6 @@ function toNumber(value) {
   if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
   return Number.isNaN(parsed) ? null : parsed;
-}
-
-/**
- * Convierte una columna JSON de MariaDB a objeto/arreglo. MySQL puede devolver
- * el valor ya parseado o como texto según la versión/driver.
- */
-function toJsonValue(value) {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "string") {
-    try {
-      return JSON.parse(value);
-    } catch {
-      return null;
-    }
-  }
-  return value;
 }
 
 /**
@@ -155,6 +141,7 @@ export function toOrderSummaryDto(row) {
     syncedToCrm: Boolean(row.sincronizado_crm),
     crmId: row.id_crm ?? null,
     createdAt: toIsoString(row.fecha_creacion),
+    receivedAt: toIsoString(row.fecha_recepcion),
     updatedAt: toIsoString(row.fecha_actualizacion),
   };
 }
@@ -180,6 +167,42 @@ export function toOrderMessageDto(row) {
 }
 
 /**
+ * Fila de `ColaSincronizacion` -> trabajo de la cola en el contrato de la API.
+ *
+ * Equivalencias: `id_cola`/`entidad`/`id_referencia`/`operacion`/`estado`/
+ * `intentos`/`ultimo_error` -> `id`/`entity`/`referenceId`/`operation`/`status`/
+ * `attempts`/`lastError`. El `payload` JSON se devuelve como objeto.
+ *
+ * @param {object} row Fila cruda de MariaDB.
+ * @returns {object|null}
+ */
+export function toSyncQueueItemDto(row) {
+  if (!row) return null;
+
+  let payload = row.payload;
+  if (typeof payload === "string") {
+    try {
+      payload = JSON.parse(payload);
+    } catch {
+      payload = null;
+    }
+  }
+
+  return {
+    id: Number(row.id_cola),
+    entity: row.entidad,
+    referenceId: row.id_referencia,
+    operation: row.operacion,
+    payload: payload ?? null,
+    status: row.estado,
+    attempts: Number(row.intentos) || 0,
+    lastError: row.ultimo_error ?? null,
+    createdAt: toIsoString(row.created_at),
+    updatedAt: toIsoString(row.updated_at),
+  };
+}
+
+/**
  * Detalle completo de un pedido: resumen + ítems + mensaje original.
  *
  * @param {{ orderRow: object, itemsRows?: object[], messageRow?: object|null }} detail
@@ -197,9 +220,152 @@ export function toOrderDetailDto(detail = {}) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Reportes y estadísticas (Fase 4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fila de `LogMensaje` con contacto -> fila del reporte de auditoría.
+ *
+ * Equivalencias: `id_log`/`contacto_nombre`/`telefono_remitente`/`estado`/
+ * `id_pedido`/`texto_raw`/`detalle_error`/`fecha_hora` ->
+ * `id`/`senderName`/`senderPhone`/`status`/`orderId`/`rawText`/`errorDetail`/
+ * `createdAt`.
+ */
+export function toMessageAuditDto(row) {
+  if (!row) return null;
+
+  return {
+    id: Number(row.id_log),
+    createdAt: toIsoString(row.fecha_hora),
+    contactId: row.id_contacto ?? null,
+    senderName: row.contacto_nombre ?? null,
+    senderPhone: row.telefono_remitente ?? null,
+    status: row.estado,
+    orderId: row.id_pedido ?? null,
+    rawText: row.texto_raw ?? null,
+    errorDetail: row.detalle_error ?? null,
+  };
+}
+
+/**
+ * Fila de `ColaSincronizacion` -> fila del reporte de estado de sincronización.
+ * `origen_nombre` es la etiqueta legible armada en SQL (pedido/venta/producto).
+ */
+export function toSyncStatusReportDto(row) {
+  if (!row) return null;
+
+  return {
+    id: Number(row.id_cola),
+    entity: row.entidad,
+    referenceId: row.id_referencia,
+    operation: row.operacion,
+    status: row.estado,
+    attempts: Number(row.intentos) || 0,
+    lastError: row.ultimo_error ?? null,
+    originName: row.origen_nombre ?? null,
+    createdAt: toIsoString(row.created_at),
+    updatedAt: toIsoString(row.updated_at),
+  };
+}
+
+/**
+ * Fila de `AliasProducto` + `ProductoCache` -> fila del reporte de alias.
+ */
+export function toAliasReportDto(row) {
+  if (!row) return null;
+
+  return {
+    id: Number(row.id_alias),
+    alias: row.texto_alias,
+    productId: row.id_producto,
+    productName: row.producto_nombre ?? null,
+    ean13Code: row.codigo_ean13 ?? null,
+    certaintyThreshold: toNumber(row.umbral_certeza),
+    productActive: Boolean(row.producto_activo),
+    createdAt: toIsoString(row.created_at),
+  };
+}
+
+/**
+ * Fila unificada del log de errores (mensajes + cola CRM) -> contrato API.
+ */
+export function toErrorLogDto(row) {
+  if (!row) return null;
+
+  return {
+    createdAt: toIsoString(row.fecha_hora),
+    source: row.origen,
+    category: row.categoria,
+    referenceId: String(row.id_referencia ?? ""),
+    contactName: row.contacto_nombre ?? null,
+    detail: row.detalle ?? null,
+    attempts:
+      row.intentos === null || row.intentos === undefined ? null : Number(row.intentos),
+  };
+}
+
+/**
+ * Fila agregada de proveedor -> métricas del reporte.
+ */
+export function toSupplierMetricsDto(row) {
+  if (!row) return null;
+
+  const metrics = computeSupplierMetrics(row);
+
+  return {
+    supplierId: row.id_contacto,
+    supplierName: row.proveedor_nombre,
+    phoneWA: row.telefono_wa ?? null,
+    orderCount: metrics.orderCount,
+    totalAmount: toNumber(row.monto_total) ?? 0,
+    receivedCount: metrics.receivedCount,
+    pendingCount: metrics.pendingCount,
+    cancelledCount: metrics.cancelledCount,
+    failureRate: metrics.failureRate,
+    averageDeliveryHours: metrics.averageDeliveryHours,
+    lastOrderAt: toIsoString(row.ultimo_pedido),
+  };
+}
+
+/**
+ * Fila de `Pedido` con ítems resumidos -> fila del reporte de historial.
+ */
+export function toOrderReportDto(row) {
+  if (!row) return null;
+
+  return {
+    id: row.id_pedido,
+    createdAt: toIsoString(row.fecha_creacion),
+    receivedAt: toIsoString(row.fecha_recepcion),
+    orderType: row.tipo_orden,
+    status: row.estado,
+    contactName: row.contacto_nombre ?? null,
+    contactPhone: row.contacto_telefono_wa ?? null,
+    itemsSummary: row.items_resumen ?? null,
+    itemsCount: Number(row.items_count) || 0,
+    total: toNumber(row.monto_total) ?? 0,
+    syncedToCrm: Boolean(row.sincronizado_crm),
+    crmId: row.id_crm ?? null,
+    notes: row.observaciones ?? null,
+  };
+}
+
 // ----------------------------------------------------------------------------
 // Caja POS (`TurnoCaja`, `VentaPOS`, `DetalleVenta`)
 // ----------------------------------------------------------------------------
+
+function toJsonValue(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  return value;
+}
 
 function roundToCents(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;

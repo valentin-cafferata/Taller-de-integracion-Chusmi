@@ -3,6 +3,7 @@ import Sidebar, { MobileNav } from './components/Sidebar.jsx'
 import ConciliationView from './components/views/ConciliationView.jsx'
 import HistoryView from './components/views/HistoryView.jsx'
 import CashRegisterView from './components/views/CashRegisterView.jsx'
+import ReportsView from './components/views/ReportsView.jsx'
 import TransitOrdersView from './components/views/TransitOrdersView.jsx'
 import WhatsAppView from './components/views/WhatsAppView.jsx'
 import WhitelistView from './components/views/WhitelistView.jsx'
@@ -43,6 +44,13 @@ const VIEWS = {
     title: 'Caja POS',
     subtitle: 'Abrí el turno, cargá productos por EAN o búsqueda manual y cobrá en el mostrador.',
     phase: 'Fase 3 · Caja POS',
+  },
+  reportes: {
+    path: '/reportes/',
+    title: 'Reportes y Estadísticas',
+    subtitle:
+      'Auditoría de mensajes, sincronización, errores, proveedores e historial con exportación.',
+    phase: 'Fase 4 · Resiliencia y reportes',
   },
 }
 
@@ -126,6 +134,10 @@ function App() {
             <Route
               path="/caja"
               element={<CashRegisterView />}
+            />
+            <Route
+              path="/reportes"
+              element={<ReportsView />}
             />
             <Route
               path="*"

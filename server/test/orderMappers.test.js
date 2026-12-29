@@ -69,6 +69,7 @@ test("mapea fila resumen de Pedido al contrato camelCase", () => {
     syncedToCrm: false,
     crmId: null,
     createdAt: "2026-12-21T12:00:00.000Z",
+    receivedAt: null,
     updatedAt: "2026-12-21T12:05:00.000Z",
   });
 });

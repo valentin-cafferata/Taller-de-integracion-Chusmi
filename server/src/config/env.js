@@ -44,4 +44,19 @@ export const env = {
       ? path.resolve(serverRoot, process.env.WHATSAPP_AUTH_DIR)
       : path.join(serverRoot, "auth"),
   },
+  syncQueue: {
+    // Cada cuánto el worker busca trabajos pendientes de la cola.
+    intervalMs: Number(process.env.SYNC_QUEUE_INTERVAL_MS || 15000),
+    // Intentos antes de pasar un trabajo a ERROR (revisión manual).
+    maxAttempts: Number(process.env.SYNC_QUEUE_MAX_ATTEMPTS || 8),
+    // Backoff exponencial entre reintentos (base y tope).
+    baseDelayMs: Number(process.env.SYNC_QUEUE_BASE_DELAY_MS || 10000),
+    maxDelayMs: Number(process.env.SYNC_QUEUE_MAX_DELAY_MS || 300000),
+  },
+  reports: {
+    // Logo institucional embebido en las exportaciones .xls.
+    logoPath: process.env.REPORT_LOGO_PATH
+      ? path.resolve(serverRoot, process.env.REPORT_LOGO_PATH)
+      : path.join(serverRoot, "assets", "logo.png"),
+  },
 };

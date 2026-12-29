@@ -129,6 +129,11 @@ Vite levanta la UI en http://localhost:5173. La **Caja POS** es parte de esta mi
 | `PORT` | `3001` | Puerto del backend |
 | `WHATSAPP_ENABLED` | `false` | Habilita el escuchador de Baileys (`true`/`1`/`yes`) |
 | `WHATSAPP_AUTH_DIR` | `auth` | Carpeta de sesión de Baileys (relativa a `server/`, ignorada por Git) |
+| `SYNC_QUEUE_INTERVAL_MS` | `15000` | Cada cuánto el worker revisa trabajos pendientes en `ColaSincronizacion` |
+| `SYNC_QUEUE_MAX_ATTEMPTS` | `8` | Intentos antes de pasar un trabajo a `ERROR` (reintento manual) |
+| `SYNC_QUEUE_BASE_DELAY_MS` | `10000` | Espera base del backoff exponencial entre reintentos |
+| `SYNC_QUEUE_MAX_DELAY_MS` | `300000` | Tope del backoff exponencial (5 minutos) |
+| `REPORT_LOGO_PATH` | `assets/logo.png` | Logo embebido en las exportaciones `.xls` (relativo a `server/`); reemplazar por el logo institucional real |
 
 ### Frontend (`client/.env`)
 
@@ -173,6 +178,12 @@ Todos los endpoints responden JSON con un sobre `{ ok: true, ... }`. Los errores
 | `GET` | `/api/whatsapp/qr` | QR actual como data URL (`null` si no hay QR disponible) |
 | `POST` | `/api/whatsapp/start` | Inicia el escuchador (requiere `WHATSAPP_ENABLED=true`) |
 | `POST` | `/api/whatsapp/stop` | Detiene el escuchador sin borrar la sesión guardada |
+| `GET` | `/api/sync-queue` | Lista trabajos de la cola offline (`?status=PENDIENTE\|PROCESADO\|ERROR`, `?entity=PRODUCTO\|PEDIDO\|VENTA_POS`, `?limit=`) con resumen por estado |
+| `POST` | `/api/sync-queue/process` | Fuerza una pasada inmediata del worker sobre trabajos `PENDIENTE` (ignora el backoff) |
+| `POST` | `/api/sync-queue/:id/retry` | Reencola un trabajo en `ERROR`/`PENDIENTE` (resetea intentos) e intenta procesarlo al instante |
+| `GET` | `/api/reports` | Catálogo de reportes disponibles (`messages`, `sync-status`, `aliases`, `errors`, `suppliers`, `orders`) con título, descripción y caso de uso |
+| `GET` | `/api/reports/:report` | Genera un reporte filtrado (`?from=&to=`, búsqueda `?q=`, y según el reporte `?status=`, `?entity=`, `?source=`, `?orderType=`) con columnas, resumen y filas camelCase |
+| `GET` | `/api/reports/:report/export?format=xls\|csv` | Exporta el reporte filtrado: `.xls` con logo institucional, título, filtros y estilos; `.csv` UTF-8 con BOM |
 
 > Los endpoints todavía no tienen autenticación. No exponer el backend fuera de `localhost`.
 
@@ -234,8 +245,10 @@ Flujo recomendado: trabajar en `valen`/`lucas`, integrar en `desarrollo`. No pus
 - **Bandeja de Conciliación (Fase 2.3):** `ConciliationView.jsx` lista los pedidos `REVISION_MANUAL`, muestra el mensaje original, permite corregir producto/cantidad/notas y aprobar o descartar. Aprobar una compra la pasa a `PENDIENTE_RECEPCION`; aprobar una venta mayorista la confirma y descuenta stock en EspoCRM vía API REST (con reversión si falla); descartar la marca `CANCELADO` conservando el historial.
 - **Pedidos en Tránsito (Fase 2.4):** `TransitOrdersView.jsx` lista los pedidos `PENDIENTE_RECEPCION`, muestra el mensaje original y la mercadería con stock actual, y confirma la recepción total. Al confirmar suma las cantidades al stock en EspoCRM vía API REST y en `ProductoCache`, y marca el pedido `RECIBIDO`; si EspoCRM falla, revierte y no cambia el estado.
 - **Historial de Pedidos (Fase 2.5):** `HistoryView.jsx` en `/historial` lista todos los pedidos con filtros por estado, tipo y búsqueda, muestra el detalle con mensaje original e ítems, permite ajustar ítems/notas con recálculo de total y cancelar cualquier pedido no cancelado. El ajuste de un `CONFIRMADO`/`RECIBIDO` y la cancelación de `CONFIRMADO`/`RECIBIDO` impactan el stock en EspoCRM vía API REST (con validación de stock y reversión si falla).
-- **Caja POS (Fase 3):** `CashRegisterView.jsx` en `/caja` (misma SPA, navegación interna): apertura y cierre de turno con arqueo (teórico vs. real), venta rápida por EAN-13 o búsqueda/catálogo (sin escáner), carrito con cantidades y bonificaciones (`MONTO` o `PORCENTAJE` entero 0–100), pagos (`EFECTIVO` con recibido/vuelto, débito, crédito, transferencia, QR y `COMBINADO`), comprobante imprimible, reimpresión y anulación con restitución de stock. La venta impacta `CProduct` por API REST y `ProductoCache`; si EspoCRM falla responde 502 y revierte todo. La cola offline (`ColaSincronizacion`) y el SSO quedan para Fase 4.
-- **Frontend:** las cinco vistas de Fase 2 (WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial) y la Caja POS de Fase 3 están conectadas a la API real.
-- **Próximo:** Fase 4 (cola de reintentos offline, reportes, ayuda y SSO).
+- **Caja POS (Fase 3):** `CashRegisterView.jsx` en `/caja` (misma SPA, navegación interna): apertura y cierre de turno con arqueo (teórico vs. real), venta rápida por EAN-13 o búsqueda/catálogo (sin escáner), carrito con cantidades y bonificaciones (`MONTO` o `PORCENTAJE` entero 0–100), pagos (`EFECTIVO` con recibido/vuelto, débito, crédito, transferencia, QR y `COMBINADO`), comprobante imprimible, reimpresión y anulación con restitución de stock. La venta impacta `CProduct` por API REST y `ProductoCache`; si EspoCRM falla responde 502 y revierte todo. La integración de la Caja con la cola offline (`ColaSincronizacion`) queda pendiente.
+- **Cola offline (Fase 4):** `ColaSincronizacion` + worker en segundo plano (`syncQueueService.js`) reintentan contra EspoCRM las operaciones que fallaron por caída del CRM. Los pedidos (`applyStockDeltas`) intentan actualizar stock en EspoCRM y, si falla, encolan `ACTUALIZAR_STOCK` con el stock objetivo absoluto en la misma transacción local: la venta/recepción/ajuste/cancelación se completa igual y se sincroniza al recuperar conexión. Reintentos con backoff exponencial, `ERROR` tras 8 intentos para reintento manual (`/api/sync-queue/:id/retry`). Contrato de cola camelCase en `apiMappers.toSyncQueueItemDto`.
+- **Reportes y estadísticas (Fase 4):** `ReportsView.jsx` en `/reportes` con seis reportes exportables (auditoría de mensajes, estado de sincronización, alias, log de errores, métricas de proveedores e historial de pedidos), filtros por fecha/estado/tipo/búsqueda, resumen con tarjetas y exportación `.xls` (logo institucional embebido, encabezado y estilos) o `.csv` (UTF-8 con BOM). El logo se configura con `REPORT_LOGO_PATH` (por defecto `server/assets/logo.png`, genérico hasta contar con el oficial). La recepción de compras registra `Pedido.fecha_recepcion` para calcular la demora promedio de entrega.
+- **Frontend:** las vistas de Fase 2 (WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial), la Caja POS de Fase 3 y Reportes de Fase 4 están conectadas a la API real.
+- **Próximo:** backup manual de BD, módulo Ayuda/Documentación, SSO Google y contrato de cola para Caja (Fase 4).
 
 Detalle completo en `Roadmap.txt`.
