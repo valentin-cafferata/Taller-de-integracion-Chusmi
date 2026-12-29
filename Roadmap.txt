@@ -225,29 +225,36 @@ FASE 3 — Módulo de Caja (POS) (hecha 29/12/2026)
       `ean13.js`, `cashController.js` y `cashRoutes.js` montadas en
       `/api/cash`. Endpoints: `GET /api/cash/shifts/current`, `GET /api/cash/shifts`,
       `GET /api/cash/shifts/:id`, `POST /api/cash/shifts`, `POST /api/cash/shifts/:id/close`,
-      `POST /api/cash/sales`, `GET /api/cash/sales/:id`, `POST /api/cash/sales/:id/void`.
+      `POST /api/cash/sales`, `GET /api/cash/sales/:id`, `PUT /api/cash/sales/:id`,
+      `POST /api/cash/sales/:id/reactivate`, `POST /api/cash/sales/:id/void`.
       `GET /api/products/ean/:code` valida EAN-13 real (400 inválido, 404 inexistente).
     - Reglas: un solo turno `ABIERTO` (409); venta recorta precios/stock desde
       `ProductoCache` (nunca confía en el cliente); bonificación `MONTO` o `PORCENTAJE`
       entero 0–100; medios `EFECTIVO`, `TARJETA_DEBITO`, `TARJETA_CREDITO`,
       `TRANSFERENCIA`, `QR`, `COMBINADO` (partes que suman el total); efectivo con
       recibido/vuelto; teórico de cierre = `monto_inicial` + efectivo de ventas
-      `COMPLETADA` (incluye parte efectivo de `COMBINADO`); anular solo ventas
-      `COMPLETADA` de turno `ABIERTO` (restituye stock; 409 si no aplica); sin entidad
-      `CVenta` (impacto en EspoCRM = stock de `CProduct`); venta y anulación integradas
-      a la cola offline `ColaSincronizacion` (Fase 4).
+      `COMPLETADA` (incluye parte efectivo de `COMBINADO`); modificar una venta
+      `COMPLETADA` de turno `ABIERTO` (recalcula totales y ajusta stock solo por la
+      diferencia); anular solo ventas `COMPLETADA` de turno `ABIERTO` (restituye stock;
+      409 si no aplica); reactivar ventas `ANULADA` de turno `ABIERTO` (descuenta stock;
+      409 si no alcanza); sin entidad `CVenta` (impacto en EspoCRM = stock de `CProduct`);
+      venta, modificación, anulación y reactivación integradas a la cola offline
+      `ColaSincronizacion` (Fase 4).
     - Frontend: `CashRegisterView.jsx` en `/caja` (navegación interna en Sidebar/MobileNav;
       se quitó el link externo a 5174): apertura/cierre con arqueo, búsqueda + escáner,
-      catálogo clickeable (uso sin lector), carrito editable, bonificaciones, pago rápido
+      catálogo clickeable (uso sin lector), carrito editable, descuentos, pago rápido
       y combinado, ventas del turno, comprobante imprimible desde navegador con
-      reimpresión y anulación con `ConfirmDialog`. Solo Tailwind.
+      reimpresión, modificación mediante modal (`EditSaleModal`), anulación y
+      reactivación con `ConfirmDialog`. Solo Tailwind.
     - Tests: `server/test/cashMath.test.js` y `server/test/ean13.test.js`;
       verificado con integración HTTP real contra MariaDB/EspoCRM (turno, ventas con
-      bonificación y combinado, validaciones, anulación, cierre) y flujo visual en
-      navegador; datos de prueba limpiados y stock restaurado. Integración offline
-      verificada simulando EspoCRM caído: venta/anulación completadas, stock local
+      bonificación y combinado, validaciones, modificación, anulación, reactivación y cierre)
+      y flujo visual en navegador; datos de prueba limpiados y stock restaurado. Integración
+      offline verificada simulando EspoCRM caído: venta/anulación completadas, stock local
       actualizado, trabajo `VENTA_POS / ACTUALIZAR_STOCK` encolado y procesado al volver
       el CRM (stock de `CProduct` y `sincronizado_crm` sincronizados).
+[ ] Caja - Pendiente: mejorar la impresión del historial de ventas (comprobante/reimpresión del turno).
+[ ] Caja - Pendiente: mejorar las notificaciones de la Caja (avisos y feedback de operaciones).
 
 ------------------------------------------------------------------
 FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad

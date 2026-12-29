@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   calculateLine,
+  calculateSaleStockDeltas,
   calculateShiftSummary,
   calculateTheoreticalCash,
   CashMathError,
@@ -246,4 +247,38 @@ test("monto teórico de cierre suma monto inicial y efectivo de ventas completad
     { status: "ANULADA", paymentMethod: "EFECTIVO", total: 7000 },
   ];
   assert.equal(calculateTheoreticalCash(8000, sales), 25500);
+});
+
+test("delta de stock al modificar venta: aumentar cantidad descuenta más", () => {
+  const deltas = calculateSaleStockDeltas(
+    [{ productId: "p1", quantity: 2 }],
+    [{ productId: "p1", quantity: 3 }]
+  );
+  assert.equal(deltas.get("p1"), -1);
+  assert.equal(deltas.size, 1);
+});
+
+test("delta de stock al modificar venta: reducir o quitar restituye", () => {
+  const deltas = calculateSaleStockDeltas(
+    [
+      { productId: "p1", quantity: 3 },
+      { productId: "p2", quantity: 1 },
+    ],
+    [{ productId: "p1", quantity: 1 }]
+  );
+  assert.equal(deltas.get("p1"), 2);
+  assert.equal(deltas.get("p2"), 1);
+  assert.equal(deltas.size, 2);
+});
+
+test("delta de stock al modificar venta: producto nuevo descuenta todo", () => {
+  const deltas = calculateSaleStockDeltas(
+    [{ productId: "p1", quantity: 1 }],
+    [
+      { productId: "p1", quantity: 1 },
+      { productId: "p2", quantity: 4 },
+    ]
+  );
+  assert.equal(deltas.has("p1"), false);
+  assert.equal(deltas.get("p2"), -4);
 });

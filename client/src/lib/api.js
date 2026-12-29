@@ -108,8 +108,24 @@ export async function getCashSale(id) {
   return item
 }
 
+export async function updateCashSale(id, payload) {
+  const { item } = await request(`/cash/sales/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+  return item
+}
+
 export async function voidCashSale(id) {
   const { item } = await request(`/cash/sales/${encodeURIComponent(id)}/void`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+  return item
+}
+
+export async function reactivateCashSale(id) {
+  const { item } = await request(`/cash/sales/${encodeURIComponent(id)}/reactivate`, {
     method: 'POST',
     body: JSON.stringify({}),
   })

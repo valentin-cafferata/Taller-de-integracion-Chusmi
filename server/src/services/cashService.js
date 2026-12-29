@@ -3,6 +3,7 @@ import { updateEspoRecord } from "./espocrmClient.js";
 import { enqueue, refreshOriginSyncFlag } from "./syncQueueService.js";
 import {
   calculateLine,
+  calculateSaleStockDeltas,
   calculateShiftSummary,
   calculateTheoreticalCash,
   CashMathError,
@@ -626,6 +627,228 @@ export async function getSaleDetail(id) {
 }
 
 /**
+ * Modifica los ítems/cantidades/descuentos y el pago de una venta `COMPLETADA`
+ * de un turno `ABIERTO`:
+ * - recalcula precios con `ProductoCache` (nunca con los del cliente);
+ * - ajusta stock en `CProduct` vía API REST y en `ProductoCache` solo por la
+ *   diferencia contra el detalle anterior; si EspoCRM falla, encola el stock
+ *   objetivo en `ColaSincronizacion` y la modificación se completa igual;
+ * - reemplaza `DetalleVenta` y actualiza `VentaPOS` (medio/detalle de pago y total).
+ */
+export async function updateSale(id, payload = {}) {
+  const normalizedItems = parseItems(payload?.items);
+
+  const conn = await pool.getConnection();
+  let espoUpdates = [];
+
+  try {
+    await conn.beginTransaction();
+
+    const [saleRows] = await conn.query(
+      `SELECT id_venta, id_turno, medio_pago, detalle_pago, estado
+       FROM VentaPOS
+       WHERE id_venta = ?
+       FOR UPDATE`,
+      [id]
+    );
+    if (saleRows.length === 0) {
+      throw new CashError(404, "Venta no encontrada.");
+    }
+    const sale = saleRows[0];
+    if (sale.estado !== "COMPLETADA") {
+      throw new CashError(409, "Solo se pueden modificar ventas completadas.");
+    }
+
+    const [shiftRows] = await conn.query(
+      `${SHIFT_SELECT} WHERE id_turno = ? FOR UPDATE`,
+      [sale.id_turno]
+    );
+    if (shiftRows.length === 0) {
+      throw new CashError(404, "Turno de la venta no encontrado.");
+    }
+    if (shiftRows[0].estado !== "ABIERTO") {
+      throw new CashError(
+        409,
+        "Solo se pueden modificar ventas de un turno abierto."
+      );
+    }
+
+    const [oldItemRows] = await conn.query(
+      `SELECT id_producto, SUM(cantidad) AS cantidad
+       FROM DetalleVenta
+       WHERE id_venta = ?
+       GROUP BY id_producto`,
+      [id]
+    );
+    if (oldItemRows.length === 0) {
+      throw new CashError(409, "La venta no tiene ítems para modificar.");
+    }
+
+    const oldQuantities = new Map(
+      oldItemRows.map((row) => [row.id_producto, Number(row.cantidad) || 0])
+    );
+    const productIds = [
+      ...new Set([
+        ...oldQuantities.keys(),
+        ...normalizedItems.map((item) => item.productId),
+      ]),
+    ];
+    const placeholders = productIds.map(() => "?").join(", ");
+    const [productRows] = await conn.query(
+      `SELECT id_producto, nombre, precio_venta, stock_actual, activo
+       FROM ProductoCache
+       WHERE id_producto IN (${placeholders})
+       ORDER BY id_producto
+       FOR UPDATE`,
+      productIds
+    );
+    const productsById = new Map(
+      productRows.map((row) => [row.id_producto, row])
+    );
+
+    for (const productId of oldQuantities.keys()) {
+      if (!productsById.has(productId)) {
+        throw new CashError(
+          409,
+          `Producto de la venta no encontrado en la caché local: ${productId}.`
+        );
+      }
+    }
+
+    const lines = normalizedItems.map((item) => {
+      const product = productsById.get(item.productId);
+      if (!product || !product.activo) {
+        throw new CashError(400, `Producto inválido o inactivo: ${item.productId}.`);
+      }
+
+      const unitPrice = Number(product.precio_venta) || 0;
+      let calculated;
+      try {
+        calculated = calculateLine({
+          quantity: item.quantity,
+          unitPrice,
+          bonification: item.bonification,
+        });
+      } catch (error) {
+        if (error instanceof CashMathError) {
+          throw new CashError(400, `"${product.nombre}": ${error.message}`);
+        }
+        throw error;
+      }
+
+      return {
+        productId: item.productId,
+        productName: product.nombre,
+        quantity: item.quantity,
+        unitPrice: roundMoney(unitPrice),
+        bonificationAmount: calculated.bonificationAmount,
+        subtotal: calculated.subtotal,
+      };
+    });
+
+    const newQuantities = new Map();
+    for (const line of lines) {
+      newQuantities.set(
+        line.productId,
+        (newQuantities.get(line.productId) ?? 0) + line.quantity
+      );
+    }
+
+    const total = roundMoney(
+      lines.reduce((accumulator, line) => accumulator + line.subtotal, 0)
+    );
+    if (total > MAX_MONEY) {
+      throw new CashError(400, "El total de la venta supera el máximo permitido.");
+    }
+
+    const paymentMethod =
+      payload?.paymentMethod !== undefined
+        ? payload.paymentMethod
+        : sale.medio_pago;
+    const paymentDetail =
+      payload?.paymentDetail !== undefined
+        ? payload.paymentDetail
+        : parseJsonColumn(sale.detalle_pago);
+
+    let payment;
+    try {
+      payment = normalizePayment({
+        paymentMethod,
+        paymentDetail,
+        total,
+      });
+    } catch (error) {
+      if (error instanceof CashMathError) {
+        throw new CashError(400, error.message);
+      }
+      throw error;
+    }
+
+    const stockDeltas = calculateSaleStockDeltas(
+      [...oldQuantities].map(([productId, quantity]) => ({ productId, quantity })),
+      [...newQuantities].map(([productId, quantity]) => ({ productId, quantity }))
+    );
+
+    for (const [productId, delta] of stockDeltas) {
+      if (delta < 0) {
+        const product = productsById.get(productId);
+        const stock = Number(product?.stock_actual) || 0;
+        if (stock + delta < 0) {
+          throw new CashError(
+            409,
+            `Stock insuficiente para "${product?.nombre ?? productId}" (disponible ${stock}, adicional requerido ${Math.abs(delta)}).`
+          );
+        }
+      }
+    }
+
+    await applyStockDeltas(conn, productsById, stockDeltas, espoUpdates, {
+      saleId: id,
+    });
+
+    await conn.execute("DELETE FROM DetalleVenta WHERE id_venta = ?", [id]);
+    for (const line of lines) {
+      await conn.execute(
+        `INSERT INTO DetalleVenta
+           (id_venta, id_producto, cantidad, precio_unitario, bonificacion)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          id,
+          line.productId,
+          line.quantity,
+          line.unitPrice,
+          line.bonificationAmount,
+        ]
+      );
+    }
+
+    await conn.execute(
+      `UPDATE VentaPOS
+       SET medio_pago = ?, detalle_pago = ?, monto_total = ?
+       WHERE id_venta = ?`,
+      [
+        payment.paymentMethod,
+        payment.paymentDetail ? JSON.stringify(payment.paymentDetail) : null,
+        total,
+        id,
+      ]
+    );
+
+    await conn.commit();
+    espoUpdates = [];
+    return await loadSaleDetail(pool, id);
+  } catch (error) {
+    if (espoUpdates.length > 0) {
+      await restoreStockDeltas(espoUpdates);
+    }
+    await conn.rollback().catch(() => {});
+    throw error;
+  } finally {
+    conn.release();
+  }
+}
+
+/**
  * Anula una venta `COMPLETADA` de un turno `ABIERTO`: restituye stock en
  * `ProductoCache` y en EspoCRM vía API REST, y marca la venta `ANULADA`
  * conservándola para auditoría. Si EspoCRM falla, la anulación se completa
@@ -715,6 +938,120 @@ export async function voidSale(id) {
     });
     await conn.execute(
       "UPDATE VentaPOS SET estado = 'ANULADA' WHERE id_venta = ?",
+      [id]
+    );
+
+    await conn.commit();
+    espoUpdates = [];
+    return await loadSaleDetail(pool, id);
+  } catch (error) {
+    if (espoUpdates.length > 0) {
+      await restoreStockDeltas(espoUpdates);
+    }
+    await conn.rollback().catch(() => {});
+    throw error;
+  } finally {
+    conn.release();
+  }
+}
+
+/**
+ * Reactiva una venta `ANULADA` de un turno `ABIERTO`: vuelve a `COMPLETADA`
+ * descontando nuevamente el stock en `CProduct` vía API REST y en
+ * `ProductoCache` dentro de la transacción. Si no hay stock suficiente -> 409;
+ * si EspoCRM falla, encola el stock objetivo en `ColaSincronizacion` y la
+ * reactivación se completa igual.
+ */
+export async function reactivateSale(id) {
+  const conn = await pool.getConnection();
+  let espoUpdates = [];
+
+  try {
+    await conn.beginTransaction();
+
+    const [saleRows] = await conn.query(
+      `SELECT id_venta, id_turno, estado
+       FROM VentaPOS
+       WHERE id_venta = ?
+       FOR UPDATE`,
+      [id]
+    );
+    if (saleRows.length === 0) {
+      throw new CashError(404, "Venta no encontrada.");
+    }
+
+    const sale = saleRows[0];
+    if (sale.estado !== "ANULADA") {
+      throw new CashError(409, "Solo se pueden reactivar ventas anuladas.");
+    }
+
+    const [shiftRows] = await conn.query(
+      `${SHIFT_SELECT} WHERE id_turno = ? FOR UPDATE`,
+      [sale.id_turno]
+    );
+    if (shiftRows.length === 0) {
+      throw new CashError(404, "Turno de la venta no encontrado.");
+    }
+    if (shiftRows[0].estado !== "ABIERTO") {
+      throw new CashError(
+        409,
+        "Solo se pueden reactivar ventas de un turno abierto."
+      );
+    }
+
+    const [itemRows] = await conn.query(
+      `SELECT id_producto, SUM(cantidad) AS cantidad
+       FROM DetalleVenta
+       WHERE id_venta = ?
+       GROUP BY id_producto`,
+      [id]
+    );
+    if (itemRows.length === 0) {
+      throw new CashError(409, "La venta no tiene ítems para reactivar.");
+    }
+
+    const productIds = itemRows.map((row) => row.id_producto);
+    const placeholders = productIds.map(() => "?").join(", ");
+    const [productRows] = await conn.query(
+      `SELECT id_producto, nombre, precio_venta, stock_actual, activo
+       FROM ProductoCache
+       WHERE id_producto IN (${placeholders})
+       ORDER BY id_producto
+       FOR UPDATE`,
+      productIds
+    );
+    const productsById = new Map(
+      productRows.map((row) => [row.id_producto, row])
+    );
+
+    const stockDeltas = new Map();
+    for (const row of itemRows) {
+      const product = productsById.get(row.id_producto);
+      if (!product) {
+        throw new CashError(
+          409,
+          `Producto de la venta no encontrado en la caché local: ${row.id_producto}.`
+        );
+      }
+      const quantity = Number(row.cantidad);
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        throw new CashError(409, "La venta tiene cantidades inválidas para reactivar.");
+      }
+      const stock = Number(product.stock_actual) || 0;
+      if (stock < quantity) {
+        throw new CashError(
+          409,
+          `Stock insuficiente para "${product.nombre}" (disponible ${stock}, necesario ${quantity}).`
+        );
+      }
+      stockDeltas.set(row.id_producto, -quantity);
+    }
+
+    await applyStockDeltas(conn, productsById, stockDeltas, espoUpdates, {
+      saleId: id,
+    });
+    await conn.execute(
+      "UPDATE VentaPOS SET estado = 'COMPLETADA' WHERE id_venta = ?",
       [id]
     );
 

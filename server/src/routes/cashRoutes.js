@@ -7,6 +7,8 @@ import {
   getShift,
   listShifts,
   openShift,
+  reactivateSale,
+  updateSale,
   voidSale,
 } from "../controllers/cashController.js";
 
@@ -20,6 +22,8 @@ router.post("/shifts/:id/close", closeShift);
 
 router.post("/sales", createSale);
 router.get("/sales/:id", getSale);
+router.put("/sales/:id", updateSale);
+router.post("/sales/:id/reactivate", reactivateSale);
 router.post("/sales/:id/void", voidSale);
 
 export default router;

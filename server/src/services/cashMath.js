@@ -58,24 +58,24 @@ export function normalizeBonification(rawBonification) {
 
   if (typeof rawBonification !== "object" || Array.isArray(rawBonification)) {
     throw new CashMathError(
-      "La bonificación debe ser un objeto con 'type' ('MONTO' o 'PORCENTAJE') y 'value'."
+      "El descuento debe ser un objeto con 'type' ('MONTO' o 'PORCENTAJE') y 'value'."
     );
   }
 
   const type = String(rawBonification.type ?? "").trim().toUpperCase();
   if (!BONIFICATION_TYPES.includes(type)) {
-    throw new CashMathError("El tipo de bonificación debe ser 'MONTO' o 'PORCENTAJE'.");
+    throw new CashMathError("El tipo de descuento debe ser 'MONTO' o 'PORCENTAJE'.");
   }
 
   const value = parseNonNegativeNumber(
     rawBonification.value,
-    "La bonificación debe ser un número mayor o igual a 0."
+    "El descuento debe ser un número mayor o igual a 0."
   );
 
   if (type === "PORCENTAJE") {
     if (!Number.isInteger(value) || value > 100) {
       throw new CashMathError(
-        "El porcentaje de bonificación debe ser un número entero entre 0 y 100 (sin decimales)."
+        "El porcentaje de descuento debe ser un número entero entre 0 y 100 (sin decimales)."
       );
     }
     return { type, value };
@@ -113,7 +113,7 @@ export function calculateLine({ quantity, unitPrice, bonification = null }) {
 
   if (discountAmount > gross) {
     throw new CashMathError(
-      "La bonificación no puede superar el subtotal bruto del ítem."
+      "El descuento no puede superar el subtotal bruto del ítem."
     );
   }
 
@@ -280,4 +280,34 @@ export function calculateTheoreticalCash(initialAmount, sales = []) {
   const initial = roundMoney(initialAmount);
   const summary = calculateShiftSummary(sales);
   return roundMoney(initial + summary.cashTotal);
+}
+
+/**
+ * Delta de stock por producto al modificar los ítems de una venta existente.
+ * Input: listas `[{ productId, quantity }]`. Devuelve `Map<productId, delta>`
+ * donde delta > 0 restituye stock (se vendió de menos) y delta < 0 descuenta
+ * stock adicional (se vendió de más).
+ */
+export function calculateSaleStockDeltas(previousItems = [], nextItems = []) {
+  const totals = new Map();
+
+  for (const item of previousItems) {
+    const productId = item?.productId;
+    const quantity = Number(item?.quantity);
+    if (!productId || !Number.isFinite(quantity)) continue;
+    totals.set(productId, (totals.get(productId) ?? 0) + quantity);
+  }
+
+  for (const item of nextItems) {
+    const productId = item?.productId;
+    const quantity = Number(item?.quantity);
+    if (!productId || !Number.isFinite(quantity)) continue;
+    totals.set(productId, (totals.get(productId) ?? 0) - quantity);
+  }
+
+  const deltas = new Map();
+  for (const [productId, delta] of totals) {
+    if (delta !== 0) deltas.set(productId, delta);
+  }
+  return deltas;
 }

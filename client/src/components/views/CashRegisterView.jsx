@@ -6,8 +6,11 @@ import {
   getCashShift,
   getCurrentCashShift,
   getProductByEan,
+  listCashShifts,
   listProducts,
   openCashShift,
+  reactivateCashSale,
+  updateCashSale,
   voidCashSale,
 } from '../../lib/api.js'
 import { isValidEan13, normalizeEan13Code } from '../../lib/ean13.js'
@@ -99,9 +102,9 @@ function calculateLinePreview(item) {
   } else if (item.bonificationType === 'MONTO' && valueText !== '') {
     const amount = Number(valueText)
     if (!Number.isFinite(amount) || amount < 0) {
-      error = 'Ingresá un monto de bonificación válido.'
+      error = 'Ingresá un monto de descuento válido.'
     } else if (roundToCents(amount) > gross) {
-      error = 'La bonificación no puede superar el subtotal del ítem.'
+      error = 'El descuento no puede superar el subtotal del ítem.'
     } else {
       discount = roundToCents(amount)
     }
@@ -164,7 +167,7 @@ function ReceiptTicket({ sale }) {
             <div className="flex justify-between gap-2 text-[10px] text-slate-600">
               <span>{formatCurrency(item.unitPrice)} c/u</span>
               {item.bonification > 0 && (
-                <span>Bonif. −{formatCurrency(item.bonification)}</span>
+                <span>Descuento −{formatCurrency(item.bonification)}</span>
               )}
             </div>
           </div>
@@ -178,7 +181,7 @@ function ReceiptTicket({ sale }) {
         </div>
         {sale.totalBonification > 0 && (
           <div className="flex justify-between">
-            <span>Bonificaciones</span>
+            <span>Descuentos</span>
             <span>−{formatCurrency(sale.totalBonification)}</span>
           </div>
         )}
@@ -219,6 +222,816 @@ function ReceiptTicket({ sale }) {
   )
 }
 
+function createEditLineFromSaleItem(item, products) {
+  const product = products.find((candidate) => candidate.id === item.productId)
+  const originalQuantity = Number(item.quantity) || 0
+  const currentStock = product ? Number(product.currentStock) || 0 : 0
+  const discount = Number(item.bonification) || 0
+
+  return {
+    productId: item.productId,
+    name: product?.name ?? item.productName ?? item.productId,
+    ean13Code: product?.ean13Code ?? item.ean13Code ?? '',
+    unitPrice: Number(product?.salePrice ?? item.unitPrice) || 0,
+    stock: currentStock + originalQuantity,
+    originalQuantity,
+    quantity: originalQuantity,
+    bonificationType: discount > 0 ? 'MONTO' : 'NONE',
+    bonificationValue: discount > 0 ? String(discount) : '',
+  }
+}
+
+function EditSaleModal({ sale, products, onClose, onSaved }) {
+  const [lines, setLines] = useState(() =>
+    (sale.items ?? []).map((item) => createEditLineFromSaleItem(item, products)),
+  )
+  const [originalQuantities] = useState(
+    () =>
+      new Map(
+        (sale.items ?? []).map((item) => [
+          item.productId,
+          Number(item.quantity) || 0,
+        ]),
+      ),
+  )
+  const [productSearch, setProductSearch] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState(sale.paymentMethod ?? '')
+  const [cashReceived, setCashReceived] = useState(() => {
+    if (sale.paymentMethod !== 'EFECTIVO') return ''
+    const received = sale.paymentDetail?.received
+    return received === undefined || received === null ? '' : String(received)
+  })
+  const [comboParts, setComboParts] = useState(() => {
+    const savedParts = sale.paymentDetail?.parts
+    if (
+      sale.paymentMethod === 'COMBINADO' &&
+      Array.isArray(savedParts) &&
+      savedParts.length >= 2
+    ) {
+      return savedParts.map((part) => ({
+        key: newKey(),
+        method: part.method,
+        amount: String(part.amount ?? ''),
+      }))
+    }
+    return createComboParts()
+  })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const discountInputRefs = useRef(new Map())
+  const [pendingDiscountFocus, setPendingDiscountFocus] = useState(null)
+
+  useEffect(() => {
+    if (!pendingDiscountFocus) return
+    const input = discountInputRefs.current.get(pendingDiscountFocus)
+    if (!input) return
+    input.focus({ preventScroll: true })
+    input.select()
+    setPendingDiscountFocus(null)
+  }, [pendingDiscountFocus, lines])
+
+  const calculatedLines = useMemo(
+    () =>
+      lines.map((line) => ({
+        ...line,
+        ...calculateLinePreview(line),
+      })),
+    [lines],
+  )
+
+  const totals = useMemo(() => {
+    let gross = 0
+    let bonification = 0
+    let total = 0
+    let hasErrors = false
+
+    for (const line of calculatedLines) {
+      gross += line.gross
+      bonification += line.discount
+      total += line.subtotal
+      if (line.error) hasErrors = true
+    }
+
+    return {
+      gross: roundToCents(gross),
+      bonification: roundToCents(bonification),
+      total: roundToCents(total),
+      hasErrors,
+    }
+  }, [calculatedLines])
+
+  const cashPreview = useMemo(() => {
+    const text = String(cashReceived ?? '').trim()
+    if (text === '') {
+      return { received: totals.total, change: 0, valid: true, error: '' }
+    }
+
+    const received = Number(text)
+    if (!Number.isFinite(received) || received < 0) {
+      return { received: 0, change: 0, valid: false, error: 'Ingresá un monto válido.' }
+    }
+
+    const change = roundToCents(received - totals.total)
+    if (change < 0) {
+      return {
+        received: roundToCents(received),
+        change: 0,
+        valid: false,
+        error: `Faltan ${formatCurrency(Math.abs(change))}.`,
+      }
+    }
+
+    return { received: roundToCents(received), change, valid: true, error: '' }
+  }, [cashReceived, totals.total])
+
+  const comboPreview = useMemo(() => {
+    const parts = comboParts.map((part) => {
+      const text = String(part.amount ?? '').trim()
+      const amount = text === '' ? 0 : Number(text)
+      const validAmount = Number.isFinite(amount) && amount > 0
+      return {
+        ...part,
+        amountNumber: Number.isFinite(amount) ? roundToCents(amount) : 0,
+        validAmount,
+      }
+    })
+
+    const sum = roundToCents(parts.reduce((accumulator, part) => accumulator + part.amountNumber, 0))
+    const remaining = roundToCents(totals.total - sum)
+    const lastIndex = parts.length - 1
+    const partsWithSuggestion = parts.map((part, index) => ({
+      ...part,
+      suggestedAmount:
+        index === lastIndex
+          ? roundToCents(totals.total - (sum - part.amountNumber))
+          : 0,
+    }))
+    const allValid =
+      parts.length >= 2 &&
+      parts.every(
+        (part) =>
+          part.method && part.method !== 'COMBINADO' && part.validAmount,
+      ) &&
+      remaining === 0
+
+    return { parts: partsWithSuggestion, sum, remaining, allValid }
+  }, [comboParts, totals.total])
+
+  const paymentReady =
+    paymentMethod === 'EFECTIVO'
+      ? cashPreview.valid
+      : paymentMethod === 'COMBINADO'
+        ? comboPreview.allValid
+        : paymentMethod !== ''
+
+  const canSave =
+    lines.length > 0 && !totals.hasErrors && paymentReady && !saving
+
+  const activeProducts = useMemo(
+    () => products.filter((product) => product.active),
+    [products],
+  )
+
+  const filteredProducts = useMemo(() => {
+    const term = productSearch.trim().toLowerCase()
+    const code = normalizeEan13Code(productSearch)
+    return activeProducts.filter(
+      (product) =>
+        product.name.toLowerCase().includes(term) ||
+        String(product.ean13Code ?? '').includes(code),
+    )
+  }, [activeProducts, productSearch])
+
+  function changePaymentMethod(method) {
+    if (method === paymentMethod) return
+    setError('')
+    setPaymentMethod(method)
+    if (method === 'EFECTIVO') {
+      setCashReceived('')
+    } else if (method === 'COMBINADO') {
+      setComboParts(createComboParts())
+    }
+  }
+
+  function addProductToEdit(product) {
+    if (!product || !product.active) return
+
+    const currentStock = Number(product.currentStock) || 0
+    const existing = lines.find((line) => line.productId === product.id)
+    const originalQuantity = originalQuantities.get(product.id) ?? 0
+    const maxStock = currentStock + originalQuantity
+    const nextQuantity = (existing?.quantity ?? 0) + 1
+
+    if (nextQuantity > maxStock) {
+      setError(
+        `Stock insuficiente para "${product.name}" (máximo ${maxStock} para esta venta).`,
+      )
+      return
+    }
+
+    setError('')
+    if (!existing) {
+      if (currentStock <= 0) {
+        setError(`"${product.name}" no tiene stock disponible.`)
+        return
+      }
+      setLines((previous) => [
+        ...previous,
+        {
+          ...createCartLine(product),
+          stock: maxStock,
+          originalQuantity,
+        },
+      ])
+      return
+    }
+
+    setLines((previous) =>
+      previous.map((line) =>
+        line.productId === product.id
+          ? {
+              ...line,
+              name: product.name,
+              ean13Code: product.ean13Code ?? '',
+              unitPrice: Number(product.salePrice) || 0,
+              stock: maxStock,
+              quantity: nextQuantity,
+            }
+          : line,
+      ),
+    )
+  }
+
+  function removeLine(productId) {
+    setError('')
+    setLines((previous) => previous.filter((line) => line.productId !== productId))
+  }
+
+  function updateLineQuantity(productId, rawValue) {
+    const line = lines.find((candidate) => candidate.productId === productId)
+    if (!line) return
+
+    const nextQuantity = Number(rawValue)
+    if (!Number.isInteger(nextQuantity) || nextQuantity < 1) return
+    if (nextQuantity > line.stock) {
+      setError(`Stock insuficiente para "${line.name}" (máximo ${line.stock}).`)
+      return
+    }
+
+    setError('')
+    setLines((previous) =>
+      previous.map((candidate) =>
+        candidate.productId === productId
+          ? { ...candidate, quantity: nextQuantity }
+          : candidate,
+      ),
+    )
+  }
+
+  function updateLineBonification(productId, field, value) {
+    if (field === 'bonificationType' && value !== 'NONE') {
+      setPendingDiscountFocus(productId)
+    }
+    setLines((previous) =>
+      previous.map((line) => {
+        if (line.productId !== productId) return line
+        if (field === 'bonificationType') {
+          return { ...line, bonificationType: value, bonificationValue: '' }
+        }
+        return { ...line, [field]: value }
+      }),
+    )
+  }
+
+  function updateComboPart(key, field, value) {
+    setComboParts((previous) =>
+      previous.map((part) => (part.key === key ? { ...part, [field]: value } : part)),
+    )
+  }
+
+  function addComboPart() {
+    setComboParts((previous) => [
+      ...previous,
+      { key: newKey(), method: 'EFECTIVO', amount: '' },
+    ])
+  }
+
+  function removeComboPart(key) {
+    setComboParts((previous) =>
+      previous.length <= 2 ? previous : previous.filter((part) => part.key !== key),
+    )
+  }
+
+  function applyComboRemainder(key) {
+    const target = comboPreview.parts.find((part) => part.key === key)
+    if (!target || target.suggestedAmount <= 0) return
+    updateComboPart(key, 'amount', String(target.suggestedAmount))
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    if (saving) return
+    if (lines.length === 0) {
+      setError('Agregá al menos un producto a la venta.')
+      return
+    }
+    if (totals.hasErrors) {
+      setError('Corregí los descuentos marcados antes de guardar.')
+      return
+    }
+    if (!paymentReady) {
+      setError('Completá o corregí el medio de pago antes de guardar.')
+      return
+    }
+
+    let paymentDetail = null
+    if (paymentMethod === 'EFECTIVO') {
+      const receivedText = String(cashReceived ?? '').trim()
+      paymentDetail =
+        receivedText === '' ? {} : { received: Number(receivedText) }
+    } else if (paymentMethod === 'COMBINADO') {
+      paymentDetail = {
+        parts: comboParts.map((part) => ({
+          method: part.method,
+          amount: Number(part.amount),
+        })),
+      }
+    }
+
+    setSaving(true)
+    setError('')
+    try {
+      const updated = await updateCashSale(sale.id, {
+        items: buildItemsPayload(lines),
+        paymentMethod,
+        paymentDetail,
+      })
+      onSaved(updated)
+    } catch (err) {
+      setError(`No se pudo modificar la venta: ${err.message}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 print:hidden"
+      role="dialog"
+      aria-modal="true"
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Modificar venta #{sale.id}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Cambiá productos, cantidades, descuentos y medio de pago. El stock se ajusta
+              por la diferencia en EspoCRM.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Cerrar
+          </button>
+        </div>
+
+        <div className="space-y-4 overflow-y-auto px-5 py-4">
+          {error && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              {error}
+            </p>
+          )}
+
+          <section>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-700">Ítems de la venta</h3>
+              <span className="text-xs text-slate-500">
+                {lines.length} {lines.length === 1 ? 'producto' : 'productos'}
+              </span>
+            </div>
+
+            {calculatedLines.length === 0 ? (
+              <p className="mt-2 rounded-lg border border-dashed border-slate-300 px-3 py-4 text-center text-sm text-slate-500">
+                La venta no tiene ítems. Agregá al menos un producto para guardar.
+              </p>
+            ) : (
+              <ul className="mt-2 space-y-3">
+                {calculatedLines.map((line) => (
+                  <li
+                    key={line.productId}
+                    className="rounded-lg border border-slate-200 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-slate-900">
+                          {line.name}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {formatCurrency(line.unitPrice)} c/u · EAN{' '}
+                          {line.ean13Code || '—'} · Máx. {line.stock}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeLine(line.productId)}
+                        disabled={saving}
+                        className="cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-rose-600 transition enabled:hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateLineQuantity(line.productId, line.quantity - 1)
+                          }
+                          disabled={saving || line.quantity <= 1}
+                          aria-label={`Restar ${line.name}`}
+                          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white text-base font-medium text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min="1"
+                          max={line.stock}
+                          step="1"
+                          value={line.quantity}
+                          onChange={(event) =>
+                            updateLineQuantity(line.productId, event.target.value)
+                          }
+                          onFocus={(event) => event.target.select()}
+                          disabled={saving}
+                          aria-label={`Cantidad de ${line.name}`}
+                          className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center text-sm text-slate-800 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 disabled:cursor-not-allowed disabled:bg-slate-50"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateLineQuantity(line.productId, line.quantity + 1)
+                          }
+                          disabled={saving || line.quantity >= line.stock}
+                          aria-label={`Sumar ${line.name}`}
+                          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white text-base font-medium text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          +
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <label
+                          htmlFor={`edit-bonif-type-${line.productId}`}
+                          className="sr-only"
+                        >
+                          Descuento para {line.name}
+                        </label>
+                        <select
+                          id={`edit-bonif-type-${line.productId}`}
+                          value={line.bonificationType}
+                          onChange={(event) =>
+                            updateLineBonification(
+                              line.productId,
+                              'bonificationType',
+                              event.target.value,
+                            )
+                          }
+                          disabled={saving}
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 disabled:cursor-not-allowed disabled:bg-slate-50"
+                        >
+                          <option value="NONE">Sin descuento</option>
+                          <option value="MONTO">Monto $</option>
+                          <option value="PORCENTAJE">Porcentaje %</option>
+                        </select>
+
+                        {line.bonificationType !== 'NONE' && (
+                          <>
+                            <label
+                              htmlFor={`edit-bonif-value-${line.productId}`}
+                              className="sr-only"
+                            >
+                              Valor de descuento para {line.name}
+                            </label>
+                            <input
+                              ref={(node) => {
+                                if (node) {
+                                  discountInputRefs.current.set(line.productId, node)
+                                } else {
+                                  discountInputRefs.current.delete(line.productId)
+                                }
+                              }}
+                              id={`edit-bonif-value-${line.productId}`}
+                              type="number"
+                              min="0"
+                              max={
+                                line.bonificationType === 'PORCENTAJE'
+                                  ? 100
+                                  : undefined
+                              }
+                              step={line.bonificationType === 'PORCENTAJE' ? 1 : '0.01'}
+                              value={line.bonificationValue}
+                              onChange={(event) =>
+                                updateLineBonification(
+                                  line.productId,
+                                  'bonificationValue',
+                                  event.target.value,
+                                )
+                              }
+                              disabled={saving}
+                              placeholder={
+                                line.bonificationType === 'PORCENTAJE' ? '30' : '0.00'
+                              }
+                              className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 disabled:cursor-not-allowed disabled:bg-slate-50"
+                            />
+                            <span className="text-xs text-slate-500">
+                              {line.bonificationType === 'PORCENTAJE' ? '%' : '$'}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {line.error && (
+                      <p className="mt-2 text-xs text-rose-600">{line.error}</p>
+                    )}
+
+                    <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
+                      <span className="text-slate-500">
+                        Bruto {formatCurrency(line.gross)}
+                        {line.discount > 0
+                          ? ` · Descuento −${formatCurrency(line.discount)}`
+                          : ''}
+                      </span>
+                      <span className="text-sm font-semibold text-slate-900">
+                        {formatCurrency(line.subtotal)}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label
+              htmlFor="edit-product-search"
+              className="text-sm font-medium text-slate-700"
+            >
+              Agregar producto
+            </label>
+            <input
+              id="edit-product-search"
+              type="text"
+              value={productSearch}
+              onChange={(event) => setProductSearch(event.target.value)}
+              disabled={saving}
+              placeholder="Buscar por nombre o EAN-13"
+              autoComplete="off"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 disabled:cursor-not-allowed disabled:bg-slate-50"
+            />
+
+            {filteredProducts.length === 0 ? (
+              <p className="mt-2 rounded-lg border border-slate-200 bg-white px-3 py-4 text-center text-xs text-slate-500">
+                No hay productos activos con esa búsqueda.
+              </p>
+            ) : (
+              <div className="mt-2 grid max-h-44 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                {filteredProducts.map((product) => {
+                  const stock = Number(product.currentStock) || 0
+                  const existing = lines.find((line) => line.productId === product.id)
+                  const maxStock = stock + (originalQuantities.get(product.id) ?? 0)
+                  const unavailable = (existing?.quantity ?? 0) >= maxStock
+                  return (
+                    <button
+                      key={product.id}
+                      type="button"
+                      onClick={() => addProductToEdit(product)}
+                      disabled={saving || unavailable}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-sm transition enabled:hover:border-violet-400 enabled:hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium text-slate-800">
+                          {product.name}
+                        </span>
+                        <span className="block text-xs text-slate-500">
+                          EAN {product.ean13Code} · Stock {stock}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-xs font-semibold text-violet-700">
+                        {formatCurrency(product.salePrice)}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-1 border-t border-slate-200 pt-3 text-sm">
+            <div className="flex justify-between text-slate-500">
+              <span>Subtotal bruto</span>
+              <span>{formatCurrency(totals.gross)}</span>
+            </div>
+            <div className="flex justify-between text-slate-500">
+              <span>Descuentos</span>
+              <span>−{formatCurrency(totals.bonification)}</span>
+            </div>
+            <div className="flex justify-between text-base font-semibold text-slate-900">
+              <span>Total</span>
+              <span>{formatCurrency(totals.total)}</span>
+            </div>
+          </section>
+
+          <section>
+            <h3 className="text-sm font-semibold text-slate-700">Medio de pago</h3>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {PAYMENT_METHODS.map((method) => {
+                const active = paymentMethod === method
+                return (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => changePaymentMethod(method)}
+                    disabled={saving}
+                    className={`cursor-pointer rounded-lg border px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                      active
+                        ? 'border-violet-500 bg-violet-50 text-violet-700'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {PAYMENT_LABELS[method]}
+                  </button>
+                )
+              })}
+            </div>
+
+            {paymentMethod === 'EFECTIVO' && (
+              <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <label
+                  htmlFor="edit-cash-received"
+                  className="text-xs font-medium text-slate-600"
+                >
+                  Monto recibido (vacío = pago exacto)
+                </label>
+                <input
+                  id="edit-cash-received"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={cashReceived}
+                  onChange={(event) => setCashReceived(event.target.value)}
+                  disabled={saving}
+                  placeholder={String(totals.total)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 disabled:cursor-not-allowed disabled:bg-slate-50"
+                />
+                <div className="mt-2 flex items-center justify-between gap-2 text-sm">
+                  <span className={cashPreview.valid ? 'text-slate-500' : 'text-rose-600'}>
+                    {cashPreview.valid ? 'Vuelto' : cashPreview.error}
+                  </span>
+                  <span
+                    className={`font-semibold ${
+                      cashPreview.valid ? 'text-emerald-700' : 'text-rose-600'
+                    }`}
+                  >
+                    {cashPreview.valid ? formatCurrency(cashPreview.change) : '—'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {paymentMethod === 'COMBINADO' && (
+              <div className="mt-3 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-slate-600">
+                    Partes del pago combinado
+                  </p>
+                  <button
+                    type="button"
+                    onClick={addComboPart}
+                    disabled={saving}
+                    className="cursor-pointer rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    + Parte
+                  </button>
+                </div>
+
+                {comboPreview.parts.map((part) => (
+                  <div key={part.key} className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={part.method}
+                      onChange={(event) =>
+                        updateComboPart(part.key, 'method', event.target.value)
+                      }
+                      disabled={saving}
+                      aria-label="Medio de pago de la parte"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 disabled:cursor-not-allowed disabled:bg-slate-50"
+                    >
+                      {NON_COMBO_METHODS.map((method) => (
+                        <option key={method} value={method}>
+                          {PAYMENT_LABELS[method]}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={part.amount}
+                      onChange={(event) =>
+                        updateComboPart(part.key, 'amount', event.target.value)
+                      }
+                      disabled={saving}
+                      placeholder="Monto"
+                      aria-label="Monto de la parte"
+                      className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 disabled:cursor-not-allowed disabled:bg-slate-50"
+                    />
+                    {part.suggestedAmount > 0 &&
+                      part.suggestedAmount !== part.amountNumber && (
+                        <button
+                          type="button"
+                          onClick={() => applyComboRemainder(part.key)}
+                          disabled={saving}
+                          title={`Completar con el resto del total (${formatCurrency(part.suggestedAmount)})`}
+                          className="cursor-pointer rounded-md border border-violet-200 bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 transition enabled:hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          Usar resto: {formatCurrency(part.suggestedAmount)}
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => removeComboPart(part.key)}
+                      disabled={saving || comboParts.length <= 2}
+                      className="cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-rose-600 transition enabled:hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                ))}
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-500">
+                    Suma partes: {formatCurrency(comboPreview.sum)}
+                  </span>
+                  <span
+                    className={
+                      comboPreview.remaining === 0
+                        ? 'font-medium text-emerald-700'
+                        : 'font-medium text-amber-700'
+                    }
+                  >
+                    {comboPreview.remaining === 0
+                      ? 'Completo'
+                      : comboPreview.remaining > 0
+                        ? `Faltan ${formatCurrency(comboPreview.remaining)}`
+                        : `Excede ${formatCurrency(Math.abs(comboPreview.remaining))}`}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {paymentMethod === '' && (
+              <p className="mt-2 text-xs text-slate-500">
+                Elegí un medio de pago para poder guardar.
+              </p>
+            )}
+          </section>
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="cursor-pointer rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={!canSave}
+            className="cursor-pointer rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white transition enabled:hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-violet-300"
+          >
+            {saving
+              ? 'Guardando…'
+              : `Guardar cambios · ${formatCurrency(totals.total)}`}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 function CashRegisterView() {
   const [products, setProducts] = useState([])
   const [shift, setShift] = useState(null)
@@ -235,6 +1048,8 @@ function CashRegisterView() {
   const [search, setSearch] = useState('')
   const [cart, setCart] = useState([])
   const searchInputRef = useRef(null)
+  const discountInputRefs = useRef(new Map())
+  const [pendingDiscountFocus, setPendingDiscountFocus] = useState(null)
 
   const [paymentMethod, setPaymentMethod] = useState('')
   const [cashReceived, setCashReceived] = useState('')
@@ -243,8 +1058,12 @@ function CashRegisterView() {
 
   const [receipt, setReceipt] = useState(null)
   const [receiptLoadingId, setReceiptLoadingId] = useState(null)
+  const [editingSale, setEditingSale] = useState(null)
+  const [editLoadingId, setEditLoadingId] = useState(null)
   const [saleToVoid, setSaleToVoid] = useState(null)
   const [voidingSale, setVoidingSale] = useState(false)
+  const [saleToReactivate, setSaleToReactivate] = useState(null)
+  const [reactivatingSale, setReactivatingSale] = useState(false)
 
   const [closeOpen, setCloseOpen] = useState(false)
   const [finalRealAmount, setFinalRealAmount] = useState('')
@@ -267,12 +1086,26 @@ function CashRegisterView() {
   useEffect(() => {
     let active = true
 
-    fetchCashState()
-      .then(({ productItems, currentShiftDetail }) => {
+    async function loadInitialState() {
+      const { productItems, currentShiftDetail } = await fetchCashState()
+      if (!active) return
+      setProducts(productItems)
+      setShift(currentShiftDetail)
+
+      if (currentShiftDetail) return
+      try {
+        const shiftItems = await listCashShifts()
         if (!active) return
-        setProducts(productItems)
-        setShift(currentShiftDetail)
-      })
+        const lastClosed = shiftItems.find((item) => item.status === 'CERRADO')
+        if (lastClosed?.realFinalAmount !== null && lastClosed?.realFinalAmount !== undefined) {
+          setInitialAmount(String(lastClosed.realFinalAmount))
+        }
+      } catch {
+        // Si falla el historial, la apertura sigue funcionando con el campo vacío.
+      }
+    }
+
+    loadInitialState()
       .catch((err) => {
         if (active) setError(`No se pudo cargar la caja: ${err.message}`)
       })
@@ -289,9 +1122,18 @@ function CashRegisterView() {
 
   useEffect(() => {
     if (shiftId !== null && !receipt) {
-      searchInputRef.current?.focus()
+      searchInputRef.current?.focus({ preventScroll: true })
     }
   }, [shiftId, receipt])
+
+  useEffect(() => {
+    if (!pendingDiscountFocus) return
+    const input = discountInputRefs.current.get(pendingDiscountFocus)
+    if (!input) return
+    input.focus({ preventScroll: true })
+    input.select()
+    setPendingDiscountFocus(null)
+  }, [pendingDiscountFocus, cart])
 
   const activeProducts = useMemo(
     () => products.filter((product) => product.active),
@@ -388,6 +1230,14 @@ function CashRegisterView() {
 
     const sum = roundToCents(parts.reduce((accumulator, part) => accumulator + part.amountNumber, 0))
     const remaining = roundToCents(totals.total - sum)
+    const lastIndex = parts.length - 1
+    const partsWithSuggestion = parts.map((part, index) => ({
+      ...part,
+      suggestedAmount:
+        index === lastIndex
+          ? roundToCents(totals.total - (sum - part.amountNumber))
+          : 0,
+    }))
     const allValid =
       parts.length >= 2 &&
       parts.every(
@@ -396,7 +1246,7 @@ function CashRegisterView() {
       ) &&
       remaining === 0
 
-    return { parts, sum, remaining, allValid }
+    return { parts: partsWithSuggestion, sum, remaining, allValid }
   }, [comboParts, totals.total])
 
   const paymentReady =
@@ -448,7 +1298,7 @@ function CashRegisterView() {
   }
 
   function focusSearch() {
-    searchInputRef.current?.focus()
+    searchInputRef.current?.focus({ preventScroll: true })
   }
 
   function addProductToCart(product) {
@@ -482,7 +1332,6 @@ function CashRegisterView() {
           : item,
       )
     })
-    setSearch('')
     focusSearch()
   }
 
@@ -584,10 +1433,17 @@ function CashRegisterView() {
   }
 
   function updateCartBonification(productId, field, value) {
+    if (field === 'bonificationType' && value !== 'NONE') {
+      setPendingDiscountFocus(productId)
+    }
     setCart((previous) =>
-      previous.map((item) =>
-        item.productId === productId ? { ...item, [field]: value } : item,
-      ),
+      previous.map((item) => {
+        if (item.productId !== productId) return item
+        if (field === 'bonificationType') {
+          return { ...item, bonificationType: value, bonificationValue: '' }
+        }
+        return { ...item, [field]: value }
+      }),
     )
   }
 
@@ -608,6 +1464,12 @@ function CashRegisterView() {
     setComboParts((previous) =>
       previous.length <= 2 ? previous : previous.filter((part) => part.key !== key),
     )
+  }
+
+  function applyComboRemainder(key) {
+    const target = comboPreview.parts.find((part) => part.key === key)
+    if (!target || target.suggestedAmount <= 0) return
+    updateComboPart(key, 'amount', String(target.suggestedAmount))
   }
 
   async function handleRefresh() {
@@ -675,7 +1537,7 @@ function CashRegisterView() {
       return
     }
     if (totals.hasErrors) {
-      setError('Corregí las bonificaciones marcadas antes de cobrar.')
+      setError('Corregí los descuentos marcados antes de cobrar.')
       return
     }
     if (!paymentMethod) {
@@ -761,6 +1623,9 @@ function CashRegisterView() {
       const closed = await closeCashShift(shift.id, closePreview.real)
       setClosedShift(closed)
       setShift(null)
+      if (closed.realFinalAmount !== null && closed.realFinalAmount !== undefined) {
+        setInitialAmount(String(closed.realFinalAmount))
+      }
       setCloseOpen(false)
       resetSaleForm()
       setNotice(
@@ -789,6 +1654,46 @@ function CashRegisterView() {
 
   function closeReceipt() {
     setReceipt(null)
+  }
+
+  async function handleEditSale(id) {
+    if (editLoadingId !== null) return
+    setError('')
+    setNotice('')
+    setEditLoadingId(id)
+    try {
+      const sale = await getCashSale(id)
+      setEditingSale(sale)
+    } catch (err) {
+      setError(`No se pudo cargar la venta #${id}: ${err.message}`)
+    } finally {
+      setEditLoadingId(null)
+    }
+  }
+
+  async function handleSaleUpdated(updated) {
+    setEditingSale(null)
+    setReceipt((previous) =>
+      previous?.id === updated.id
+        ? {
+            ...updated,
+            cashierName: previous.cashierName ?? shift?.cashierName ?? null,
+          }
+        : previous,
+    )
+    setNotice(
+      `Venta #${updated.id} modificada. Total actualizado: ${formatCurrency(updated.total)}.`,
+    )
+
+    try {
+      const { productItems, currentShiftDetail } = await fetchCashState()
+      setProducts(productItems)
+      setShift(currentShiftDetail)
+    } catch (refreshErr) {
+      setError(
+        `La venta se modificó, pero no se pudo refrescar el estado: ${refreshErr.message}`,
+      )
+    }
   }
 
   function requestVoid(sale) {
@@ -826,6 +1731,49 @@ function CashRegisterView() {
       setError(`No se pudo anular la venta #${target.id}: ${err.message}`)
     } finally {
       setVoidingSale(false)
+    }
+  }
+
+  function requestReactivate(sale) {
+    setError('')
+    setNotice('')
+    setSaleToReactivate(sale)
+  }
+
+  async function handleConfirmReactivate() {
+    const target = saleToReactivate
+    if (!target || reactivatingSale) return
+
+    setReactivatingSale(true)
+    setError('')
+    setNotice('')
+    try {
+      const reactivated = await reactivateCashSale(target.id)
+      setSaleToReactivate(null)
+      if (receipt?.id === reactivated.id) {
+        setReceipt({
+          ...reactivated,
+          cashierName: receipt.cashierName ?? shift?.cashierName ?? null,
+        })
+      }
+      setNotice(
+        `Venta #${reactivated.id} reactivada. El stock se volvió a descontar en EspoCRM.`,
+      )
+
+      try {
+        const { productItems, currentShiftDetail } = await fetchCashState()
+        setProducts(productItems)
+        setShift(currentShiftDetail)
+      } catch (refreshErr) {
+        setError(
+          `La venta se reactivó, pero no se pudo refrescar el estado: ${refreshErr.message}`,
+        )
+      }
+    } catch (err) {
+      setSaleToReactivate(null)
+      setError(`No se pudo reactivar la venta #${target.id}: ${err.message}`)
+    } finally {
+      setReactivatingSale(false)
     }
   }
 
@@ -957,8 +1905,9 @@ function CashRegisterView() {
                     step="0.01"
                     value={initialAmount}
                     onChange={(event) => setInitialAmount(event.target.value)}
+                    onFocus={(event) => event.target.select()}
                     placeholder="0.00"
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                   />
                 </div>
 
@@ -996,9 +1945,19 @@ function CashRegisterView() {
                     type="button"
                     onClick={handleRefresh}
                     disabled={refreshing || submittingSale || closingShift}
-                    className="cursor-pointer rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
+                    className="min-w-32 cursor-pointer rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
                   >
-                    {refreshing ? 'Actualizando…' : 'Actualizar'}
+                    {refreshing ? (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="mx-auto block h-5 w-5 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600"
+                        />
+                        <span className="sr-only">Actualizando…</span>
+                      </>
+                    ) : (
+                      'Actualizar'
+                    )}
                   </button>
                   <button
                     type="button"
@@ -1248,7 +2207,7 @@ function CashRegisterView() {
                                 htmlFor={`bonif-type-${line.productId}`}
                                 className="sr-only"
                               >
-                                Bonificación para {line.name}
+                                Descuento para {line.name}
                               </label>
                               <select
                                 id={`bonif-type-${line.productId}`}
@@ -1263,7 +2222,7 @@ function CashRegisterView() {
                                 disabled={submittingSale}
                                 className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 disabled:cursor-not-allowed disabled:bg-slate-50"
                               >
-                                <option value="NONE">Sin bonif.</option>
+                                <option value="NONE">Sin descuento</option>
                                 <option value="MONTO">Monto $</option>
                                 <option value="PORCENTAJE">Porcentaje %</option>
                               </select>
@@ -1274,9 +2233,16 @@ function CashRegisterView() {
                                     htmlFor={`bonif-value-${line.productId}`}
                                     className="sr-only"
                                   >
-                                    Valor de bonificación para {line.name}
+                                    Valor de descuento para {line.name}
                                   </label>
                                   <input
+                                    ref={(node) => {
+                                      if (node) {
+                                        discountInputRefs.current.set(line.productId, node)
+                                      } else {
+                                        discountInputRefs.current.delete(line.productId)
+                                      }
+                                    }}
                                     id={`bonif-value-${line.productId}`}
                                     type="number"
                                     min="0"
@@ -1314,7 +2280,7 @@ function CashRegisterView() {
                             <span className="text-slate-500">
                               Bruto {formatCurrency(line.gross)}
                               {line.discount > 0
-                                ? ` · Bonif. −${formatCurrency(line.discount)}`
+                                ? ` · Descuento −${formatCurrency(line.discount)}`
                                 : ''}
                             </span>
                             <span className="text-sm font-semibold text-slate-900">
@@ -1332,7 +2298,7 @@ function CashRegisterView() {
                       <span>{formatCurrency(totals.gross)}</span>
                     </div>
                     <div className="flex justify-between text-slate-500">
-                      <span>Bonificaciones</span>
+                      <span>Descuentos</span>
                       <span>−{formatCurrency(totals.bonification)}</span>
                     </div>
                     <div className="flex justify-between text-base font-semibold text-slate-900">
@@ -1452,6 +2418,18 @@ function CashRegisterView() {
                             aria-label="Monto de la parte"
                             className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 disabled:cursor-not-allowed disabled:bg-slate-50"
                           />
+                          {part.suggestedAmount > 0 &&
+                            part.suggestedAmount !== part.amountNumber && (
+                            <button
+                              type="button"
+                              onClick={() => applyComboRemainder(part.key)}
+                              disabled={submittingSale}
+                              title={`Completar con el resto del total (${formatCurrency(part.suggestedAmount)})`}
+                              className="cursor-pointer rounded-md border border-violet-200 bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 transition enabled:hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              Usar resto: {formatCurrency(part.suggestedAmount)}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => removeComboPart(part.key)}
@@ -1576,13 +2554,47 @@ function CashRegisterView() {
                               {receiptLoadingId === sale.id ? 'Cargando…' : 'Reimprimir'}
                             </button>
                             {sale.status === 'COMPLETADA' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditSale(sale.id)}
+                                  disabled={
+                                    editLoadingId !== null ||
+                                    receiptLoadingId !== null ||
+                                    voidingSale ||
+                                    submittingSale
+                                  }
+                                  className="ml-1 cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-violet-700 transition enabled:hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {editLoadingId === sale.id ? 'Cargando…' : 'Modificar'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => requestVoid(sale)}
+                                  disabled={
+                                    editLoadingId !== null ||
+                                    voidingSale ||
+                                    submittingSale
+                                  }
+                                  className="ml-1 cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-rose-600 transition enabled:hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  Anular
+                                </button>
+                              </>
+                            )}
+                            {sale.status === 'ANULADA' && (
                               <button
                                 type="button"
-                                onClick={() => requestVoid(sale)}
-                                disabled={voidingSale || submittingSale}
-                                className="ml-1 cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-rose-600 transition enabled:hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                onClick={() => requestReactivate(sale)}
+                                disabled={
+                                  editLoadingId !== null ||
+                                  reactivatingSale ||
+                                  voidingSale ||
+                                  submittingSale
+                                }
+                                className="ml-1 cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-emerald-700 transition enabled:hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
                               >
-                                Anular
+                                Reactivar
                               </button>
                             )}
                           </td>
@@ -1739,6 +2751,15 @@ function CashRegisterView() {
           </div>
         )}
 
+        {editingSale && (
+          <EditSaleModal
+            sale={editingSale}
+            products={products}
+            onClose={() => setEditingSale(null)}
+            onSaved={handleSaleUpdated}
+          />
+        )}
+
         {saleToVoid && (
           <ConfirmDialog
             title={`Anular venta #${saleToVoid.id}`}
@@ -1751,6 +2772,23 @@ function CashRegisterView() {
             onCancel={() => {
               if (!voidingSale) {
                 setSaleToVoid(null)
+                setError('')
+              }
+            }}
+          />
+        )}
+
+        {saleToReactivate && (
+          <ConfirmDialog
+            title={`Reactivar venta #${saleToReactivate.id}`}
+            message={`¿Reactivar la venta #${saleToReactivate.id} por ${formatCurrency(saleToReactivate.total)}? Volverá a COMPLETADA y se descontará nuevamente el stock en EspoCRM.`}
+            confirmLabel={reactivatingSale ? 'Reactivando…' : 'Reactivar venta'}
+            cancelLabel="Volver"
+            disabled={reactivatingSale}
+            onConfirm={handleConfirmReactivate}
+            onCancel={() => {
+              if (!reactivatingSale) {
+                setSaleToReactivate(null)
                 setError('')
               }
             }}

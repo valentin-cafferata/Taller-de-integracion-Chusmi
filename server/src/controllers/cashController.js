@@ -12,6 +12,8 @@ import {
   getShiftDetail,
   listShifts as listShiftsService,
   openShift as openShiftService,
+  reactivateSale as reactivateSaleService,
+  updateSale as updateSaleService,
   voidSale as voidSaleService,
 } from "../services/cashService.js";
 
@@ -168,6 +170,44 @@ async function getSale(req, res) {
 }
 
 /**
+ * PUT /api/cash/sales/:id
+ * Modifica ítems, cantidades, descuentos y pago de una venta completada de un
+ * turno abierto. Body igual a `POST /api/cash/sales`: `{ items, paymentMethod, paymentDetail? }`.
+ */
+async function updateSale(req, res) {
+  try {
+    const id = parseCashId(req.params?.id);
+    if (id === null) {
+      return res.status(400).json({ ok: false, error: "ID de venta inválido." });
+    }
+
+    const body = req.body ?? {};
+    const detail = await updateSaleService(id, body);
+    return res.json({ ok: true, item: toCashSaleDetailDto(detail) });
+  } catch (error) {
+    return respondCashError(res, error);
+  }
+}
+
+/**
+ * POST /api/cash/sales/:id/reactivate
+ * Reactiva una venta anulada de un turno abierto y vuelve a descontar stock.
+ */
+async function reactivateSale(req, res) {
+  try {
+    const id = parseCashId(req.params?.id);
+    if (id === null) {
+      return res.status(400).json({ ok: false, error: "ID de venta inválido." });
+    }
+
+    const detail = await reactivateSaleService(id);
+    return res.json({ ok: true, item: toCashSaleDetailDto(detail) });
+  } catch (error) {
+    return respondCashError(res, error);
+  }
+}
+
+/**
  * POST /api/cash/sales/:id/void
  * Anula una venta completada de un turno abierto y restituye stock.
  */
@@ -193,5 +233,7 @@ export {
   getShift,
   listShifts,
   openShift,
+  reactivateSale,
+  updateSale,
   voidSale,
 };
