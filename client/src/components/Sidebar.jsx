@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { id: 'historial', label: 'Historial', Icon: HistoryIcon },
   { id: 'caja', label: 'Caja POS', Icon: CardIcon },
   { id: 'reportes', label: 'Reportes', Icon: ChartIcon },
+  { id: 'ayuda', label: 'Ayuda', Icon: HelpIcon },
 ]
 
 const EXTERNAL_ITEMS = [
@@ -260,6 +261,24 @@ function CardIcon(props) {
         rx="2"
       />
       <path d="M2 10h20" />
+    </svg>
+  )
+}
+
+function HelpIcon(props) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21V5.5Z" />
+      <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" />
+      <path d="M8.5 7h7M8.5 10.5h5" />
     </svg>
   )
 }

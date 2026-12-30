@@ -228,12 +228,13 @@ Los valores de enum (`type`: `PROVEEDOR` / `CLIENTE`; estados y medios de pago d
 
 | Rama | Uso |
 |---|---|
-| `main` | Estructura inicial |
+| `main` | Estructura inicial / versiones estables |
 | `desarrollo` | Integración de todas las features |
-| `valen` | Rama de trabajo de Valentín |
-| `lucas` | Rama de trabajo de Lucas (frontend) |
+| `feat/<nombre>` | Rama nueva por feature (ej. `feat/ayuda-documentacion`) |
+| `fix/<nombre>` | Correcciones puntuales |
+| `valen` / `lucas` | Ramas personales históricas; no crear nuevas ramas por usuario |
 
-Flujo recomendado: trabajar en `valen`/`lucas`, integrar en `desarrollo`. No pushear a la rama personal de otro sin acordarlo.
+Flujo recomendado desde 30/12/2026: crear una rama `feat/<feature>` o `fix/<tema>` desde `desarrollo`, hacer commits atómicos, pushear la rama y mergearla en `desarrollo`. No pushear a ramas personales ajenas sin acordarlo.
 
 ---
 
@@ -247,8 +248,10 @@ Flujo recomendado: trabajar en `valen`/`lucas`, integrar en `desarrollo`. No pus
 - **Historial de Pedidos (Fase 2.5):** `HistoryView.jsx` en `/historial` lista todos los pedidos con filtros por estado, tipo y búsqueda, muestra el detalle con mensaje original e ítems, permite ajustar ítems/notas con recálculo de total y cancelar cualquier pedido no cancelado. El ajuste de un `CONFIRMADO`/`RECIBIDO` y la cancelación de `CONFIRMADO`/`RECIBIDO` impactan el stock en EspoCRM vía API REST (con validación de stock y reversión si falla).
 - **Caja POS (Fase 3):** `CashRegisterView.jsx` en `/caja` (misma SPA, navegación interna): apertura y cierre de turno con arqueo (teórico vs. real), venta rápida por EAN-13 o búsqueda/catálogo (sin escáner), carrito con cantidades y bonificaciones (`MONTO` o `PORCENTAJE` entero 0–100), pagos (`EFECTIVO` con recibido/vuelto, débito, crédito, transferencia, QR y `COMBINADO`), comprobante imprimible, reimpresión y anulación con restitución de stock. La venta impacta `CProduct` por API REST y `ProductoCache`; si EspoCRM falla, la venta o anulación se completa igual y el stock objetivo se encola en `ColaSincronizacion` (`VENTA_POS / ACTUALIZAR_STOCK`) para reintentar en segundo plano.
 - **Cola offline (Fase 4):** `ColaSincronizacion` + worker en segundo plano (`syncQueueService.js`) reintentan contra EspoCRM las operaciones que fallaron por caída del CRM. Los pedidos (`applyStockDeltas`) y la Caja (`createSale`/`voidSale`) intentan actualizar stock en EspoCRM y, si falla, encolan `ACTUALIZAR_STOCK` con el stock objetivo absoluto en la misma transacción local: la venta/recepción/ajuste/cancelación/anulación se completa igual y se sincroniza al recuperar conexión. Reintentos con backoff exponencial, `ERROR` tras 8 intentos para reintento manual (`/api/sync-queue/:id/retry`). Contrato de cola camelCase en `apiMappers.toSyncQueueItemDto`.
-- **Reportes y estadísticas (Fase 4):** `ReportsView.jsx` en `/reportes` con seis reportes exportables (auditoría de mensajes, estado de sincronización, alias, log de errores, métricas de proveedores e historial de pedidos), filtros por fecha/estado/tipo/búsqueda, resumen con tarjetas y exportación `.xls` (logo institucional embebido, encabezado y estilos) o `.csv` (UTF-8 con BOM). El logo se configura con `REPORT_LOGO_PATH` (por defecto `server/assets/logo.png`, genérico hasta contar con el oficial). La recepción de compras registra `Pedido.fecha_recepcion` para calcular la demora promedio de entrega.
-- **Frontend:** las vistas de Fase 2 (WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial), la Caja POS de Fase 3 y Reportes de Fase 4 están conectadas a la API real.
-- **Próximo:** backup manual de BD, módulo Ayuda/Documentación y SSO Google (Fase 4).
+- **Reportes y estadísticas (Fase 4):** `ReportsView.jsx` en `/reportes` con seis reportes exportables (auditoría de mensajes, estado de sincronización, alias, log de errores, métricas de proveedores e historial de pedidos), filtros por fecha/estado/tipo/búsqueda, resumen con tarjetas y exportación `.xls` (logo institucional embebido, encabezado y estilos) o `.csv` (UTF-8 con BOM). El logo se configura con `REPORT_LOGO_PATH` (por defecto `server/assets/logo.png`, genérico hasta contar con el oficial). La recepción de compras registra `Pedido.fecha_recepcion` para calcular la demora promedio de entrega. **CU-02 a CU-08 completos; CU-01 “Búsqueda de reportes” parcial (pendiente antes de producción).**
+- **Ayuda y documentación (Fase 4):** `HelpView.jsx` en `/ayuda` explica qué mensajes interceptó o ignoró el escuchador (con contadores y filtros), permite ver el mensaje de origen de cada pedido y abrir el chat de WhatsApp, incluye la guía paso a paso de vinculación por QR, el switch Activo/Inactivo del escuchador y el detalle de fallas de conexión/sincronización. `SystemAlerts.jsx` muestra notificaciones globales ante fallas de WhatsApp, cola offline con errores/pendientes o servidor caído. Los detalles de pedidos incluyen el enlace “Ver mensaje de origen”.
+- **Frontend:** las vistas de Fase 2 (WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial), la Caja POS de Fase 3, Reportes y Ayuda de Fase 4 están conectadas a la API real.
+- **CU pendientes para producción (requisito de cátedra, ver auditoría en `Roadmap.txt`):** Reportes CU-01 “Búsqueda de reportes” (parcial) y módulo Backups CU-01/CU-02 (descargar y generar/actualizar backup). No pasar a producción sin completarlos.
+- **Próximo:** completar CU pendientes de Reportes/Backups y SSO Google (Fase 4).
 
 Detalle completo en `Roadmap.txt`.

@@ -220,3 +220,21 @@ export function getReportExportUrl(reportKey, format, filters = {}) {
     format,
   })}`
 }
+
+// ----------------------------------------------------------------------------
+// Ayuda y documentación
+// ----------------------------------------------------------------------------
+
+export async function getHelpOverview() {
+  const { overview } = await request('/help/overview')
+  return overview
+}
+
+export async function listHelpMessages(filters = {}) {
+  return request(`/help/messages${buildQuery(filters)}`)
+}
+
+export async function getHelpMessage(id) {
+  const { item } = await request(`/help/messages/${encodeURIComponent(id)}`)
+  return item
+}

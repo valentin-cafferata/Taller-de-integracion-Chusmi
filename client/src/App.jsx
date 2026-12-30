@@ -3,10 +3,12 @@ import Sidebar, { MobileNav } from './components/Sidebar.jsx'
 import ConciliationView from './components/views/ConciliationView.jsx'
 import HistoryView from './components/views/HistoryView.jsx'
 import CashRegisterView from './components/views/CashRegisterView.jsx'
+import HelpView from './components/views/HelpView.jsx'
 import ReportsView from './components/views/ReportsView.jsx'
 import TransitOrdersView from './components/views/TransitOrdersView.jsx'
 import WhatsAppView from './components/views/WhatsAppView.jsx'
 import WhitelistView from './components/views/WhitelistView.jsx'
+import SystemAlerts from './components/SystemAlerts.jsx'
 
 const VIEWS = {
   whatsapp: {
@@ -52,6 +54,13 @@ const VIEWS = {
       'Auditoría de mensajes, sincronización, errores, proveedores e historial con exportación.',
     phase: 'Fase 4 · Resiliencia y reportes',
   },
+  ayuda: {
+    path: '/ayuda/',
+    title: 'Ayuda y Documentación',
+    subtitle:
+      'Guía de conexión por QR, estado del escuchador, mensajes interceptados y alertas de sincronización.',
+    phase: 'Fase 4 · Ayuda y documentación',
+  },
 }
 
 const DEFAULT_VIEW = 'whatsapp'
@@ -91,6 +100,7 @@ function App() {
           onNavigate={handleNavigate}
         />
         <main className="flex-1 p-4 md:p-8">
+          <SystemAlerts />
           <header className="mb-6 print:hidden">
             <p className="text-xs font-semibold uppercase tracking-wider text-violet-600">
               {current.phase ?? 'Fase 2 · Escuchador y pedidos'}
@@ -138,6 +148,10 @@ function App() {
             <Route
               path="/reportes"
               element={<ReportsView />}
+            />
+            <Route
+              path="/ayuda"
+              element={<HelpView />}
             />
             <Route
               path="*"

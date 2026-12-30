@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   cancelOrder,
   getOrder,
@@ -628,9 +629,19 @@ function HistoryView() {
                       <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">
                         {detail.message.rawText}
                       </p>
-                      {detail.message.detail && (
-                        <p className="mt-2 text-xs text-amber-700">{detail.message.detail}</p>
-                      )}
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {detail.message.detail && (
+                          <p className="text-xs text-amber-700">{detail.message.detail}</p>
+                        )}
+                        {detail.message.id && (
+                          <Link
+                            to={`/ayuda/?mensaje=${encodeURIComponent(detail.message.id)}`}
+                            className="text-xs font-medium text-violet-700 underline-offset-2 hover:underline"
+                          >
+                            Ver mensaje de origen →
+                          </Link>
+                        )}
+                      </div>
                     </div>
                   )}
 

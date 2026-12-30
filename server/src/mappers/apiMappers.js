@@ -167,6 +167,28 @@ export function toOrderMessageDto(row) {
 }
 
 /**
+ * Fila de `LogMensaje` con pedido asociado -> detalle del mensaje de origen
+ * para el módulo de Ayuda/Documentación (CU-02).
+ */
+export function toHelpMessageDetailDto(row) {
+  const base = toMessageAuditDto(row);
+  if (!base) return null;
+
+  return {
+    ...base,
+    waMessageId: row.wa_message_id ?? null,
+    order: row.id_pedido
+      ? {
+          id: row.id_pedido,
+          status: row.pedido_estado ?? null,
+          orderType: row.pedido_tipo_orden ?? null,
+          createdAt: toIsoString(row.pedido_fecha_creacion),
+        }
+      : null,
+  };
+}
+
+/**
  * Fila de `ColaSincronizacion` -> trabajo de la cola en el contrato de la API.
  *
  * Equivalencias: `id_cola`/`entidad`/`id_referencia`/`operacion`/`estado`/

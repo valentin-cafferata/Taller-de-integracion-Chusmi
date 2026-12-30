@@ -1,7 +1,62 @@
 ROADMAP Y PENDIENTES — TALLER ESCUCHADOR CHUSMI (VINOTECA SAKURA)
 ==================================================================
 
-ESTADO ACTUAL (actualizado al 29/12/2026)
+==================================================================
+CASOS DE USO — AUDITORÍA PARA PRODUCCIÓN (30/12/2026)
+==================================================================
+REQUISITO DE CÁTEDRA: ningún CU puede quedar sin terminar antes de producción.
+Estados: [x] completo · [~] parcial · [ ] pendiente.
+
+Módulo Escuchador (PDF sección 5):
+  [x] CU-01 Vincular cuenta de WhatsApp.
+  [x] CU-02 Gestionar lista blanca.
+  [x] CU-03 Gestionar lista de conciliación.
+  [x] CU-04 Pedidos en tránsito.
+  [x] CU-05 Historial de pedidos.
+
+Módulo Caja (PDF sección 5):
+  [x] CU-01 Apertura y cierre de caja.
+  [x] CU-02 Registrar venta en mostrador.
+  [x] CU-03 Buscar producto.
+  [x] CU-04 Modificar detalle de compra.
+  [x] CU-05 Gestionar cobro.
+  [x] CU-06 Consultar operaciones del turno.
+
+Módulo Reportes y Estadísticas (PDF sección 5):
+  [~] CU-01 Búsqueda de reportes — PARCIAL/PENDIENTE PARA PRODUCCIÓN.
+      Hoy existen catálogo de seis reportes, pestañas y filtros/búsqueda dentro de
+      cada reporte, pero NO hay un buscador de reportes en el catálogo (por título,
+      descripción o caso de uso) ni CU-01 mapeado explícitamente en el módulo.
+      Completar antes de producción y validar el alcance con la cátedra.
+  [x] CU-02 Lectura de auditoría de mensajes.
+  [x] CU-03 Estado de sincronización.
+  [x] CU-04 Equivalencias y diccionario de alias.
+  [x] CU-05 Log de errores.
+  [x] CU-06 Métricas de proveedores.
+  [x] CU-07 Historial de pedidos.
+  [x] CU-08 Exportación a Excel (.xls con logo / .csv).
+
+Módulo Ayuda/Documentación (PDF sección 5):
+  [x] CU-01 Información de mensajes.
+  [x] CU-02 Redireccionar al mensaje de origen.
+  [x] CU-03 Guía de conexión por QR.
+  [x] CU-04 Pestaña Activo/Inactivo.
+  [x] CU-05 Notificación de fallas.
+
+Módulo Backups (PDF sección 5):
+  [ ] CU-01 Descargar backup — PENDIENTE (sin UI ni endpoint de backup manual).
+  [ ] CU-02 Actualizar/Generar backup — PENDIENTE (sin generación/actualización
+      de backups desde la app web).
+  Nota: la persistencia de sesión de WhatsApp y la cola offline ante caídas del CRM
+  (RF-01/RF-02 del módulo) ya están cubiertas; faltan los dos CU de backup manual.
+
+RESUMEN: 23 CU completos · 1 CU parcial (Reportes CU-01) · 2 CU pendientes (Backups).
+NO pasar a producción sin completar Reportes CU-01 y Backups CU-01/CU-02.
+También sigue pendiente SSO Google (requisito de seguridad, no listado como CU).
+
+==================================================================
+
+ESTADO ACTUAL (actualizado al 30/12/2026)
 ------------------------------------------
 INFRAESTRUCTURA
 [x] docker-compose con MariaDB (puerto 3306 expuesto), EspoCRM (8080) y espocrm-daemon.
@@ -277,7 +332,9 @@ FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
     - Tests: `syncQueue.test.js` (12 casos; `npm test` global suma pedidos, Caja, cola y
       reportes). Integración verificada contra MariaDB/EspoCRM y con EspoCRM simulado caído;
       limpieza total de datos de prueba.
-[x] Reportes y estadísticas (hecho 29/12/2026; CU-01..CU-08):
+[~] Reportes y estadísticas (hecho 29/12/2026; CU-02..CU-08 completos, CU-01 parcial):
+    - PENDIENTE CU-01 "Búsqueda de reportes": falta buscador en el catálogo y mapeo
+      explícito del caso de uso (ver auditoría al inicio del archivo).
     - `reportLogic.js` (puro): catálogo, columnas en español, validación de filtros por
       reporte (fechas, estado, entidad, origen, tipo, búsqueda), métricas de proveedores,
       CSV UTF-8 con BOM y XLS HTML con logo base64, estilos, filtros y resumen.
@@ -293,8 +350,26 @@ FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
       reemplaza por el oficial cuando esté disponible.
     - Frontend: `ReportsView.jsx` en `/reportes` (pestañas, filtros, resumen, tabla y
       descarga .xls/.csv). `npm test` = 51 casos; integración HTTP verificada con limpieza.
-[ ] Backup manual de BD (pendiente).
-[ ] Módulo Ayuda/Documentación (mensajes ignorados/interceptados y alertas de conexión).
+[x] Módulo Ayuda/Documentación (hecho 30/12/2026; CU-01..CU-05):
+    - `helpLogic.js` (puro): guía de estados de `LogMensaje` (procesado, revisión manual,
+      ignorado, error), nota de whitelist, validación de filtros, contadores, estado de
+      WhatsApp y armado de alertas de fallas de conexión/sincronización.
+    - `helpService.js`: overview (WhatsApp + contadores + cola + sin sincronizar + alertas),
+      listado de mensajes con búsqueda/filtro y detalle con pedido asociado.
+    - Endpoints `GET /api/help/overview`, `GET /api/help/messages` y
+      `GET /api/help/messages/:id`; mapper `toHelpMessageDetailDto` en `apiMappers.js`.
+    - Frontend `HelpView.jsx` en `/ayuda` (Sidebar): switch Activo/Inactivo del escuchador
+      (CU-04), guía de vinculación con QR en vivo (CU-03), panel de fallas/cola (CU-05),
+      explicación y listado de mensajes interceptados/ignorados (CU-01) y detalle del
+      mensaje de origen con acceso al chat de WhatsApp (`wa.me`) y copia del texto (CU-02).
+    - Detalles de pedidos (Conciliación, Pedidos en Tránsito e Historial) con enlace
+      “Ver mensaje de origen” a `/ayuda/?mensaje=<id_log>`.
+    - Notificaciones globales `SystemAlerts.jsx` en `App.jsx` (polling cada 15 s).
+    - Tests: `server/test/help.test.js` (8 casos); `npm test` global suma 81 casos.
+[ ] Módulo Backups — CU-01 Descargar backup (pendiente).
+[ ] Módulo Backups — CU-02 Actualizar/Generar backup (pendiente).
+    Implementar interfaz gráfica de backup manual de BD/configuración y endpoints de
+    generación/descarga/actualización. Requisito de cátedra: completar antes de producción.
 [ ] Control de acceso con SSO Google (OAuth 2.0 / OpenID Connect).
 
 ------------------------------------------------------------------
@@ -305,18 +380,17 @@ FASE 5 — Pruebas reales y Despliegue final
 [ ] Seeders completos (vinos/EAN-13/contactos) y ampliar el README con la guía de despliegue.
 
 ------------------------------------------------------------------
-ESTADO DE RAMAS (29/12/2026)
+ESTADO DE RAMAS (30/12/2026)
 ------------------------------------------------------------------
-- main: estructura inicial del repositorio; alineada con el resto.
-- desarrollo: rama de integración. Backend + frontend + docs + Fase 1 Baileys.
-- valen: rama de trabajo de Valentín; al día con desarrollo.
-- lucas: rama de trabajo de Lucas; al día con desarrollo (incluye relink automático `83fd23a`,
-  seeder de productos y este roadmap).
-- Al cierre del 21/12/2026 las cuatro ramas (`main`, `desarrollo`, `valen`, `lucas`)
-  quedaron apuntando al mismo commit (fast-forward de `lucas` al resto).
-- Al cierre del 29/12/2026 las cuatro ramas quedaron alineadas en el commit de
-  Fase 3 — Caja POS (`feat(cash)`).
-- Regla: features -> valen/lucas; integración -> desarrollo. No pushear a la rama personal de otro sin acordar.
+- main: estructura inicial / versiones estables.
+- desarrollo: rama de integración (backend + frontend + docs + Fases 1 a 4).
+- feat/ayuda-documentacion: rama por feature del módulo Ayuda/Documentación y su
+  documentación; integrada en `desarrollo` el 30/12/2026.
+- valen / lucas: ramas personales históricas; no crear nuevas ramas por usuario.
+- Al cierre del 30/12/2026 se adoptó el flujo por features: crear `feat/<nombre>` o
+  `fix/<tema>` desde `desarrollo`, commitear ahí, pushear la rama y mergear en `desarrollo`.
+- Regla: features -> feat/<nombre>; integración -> desarrollo. No pushear a la rama
+  personal de otro sin acordarlo.
 
 ------------------------------------------------------------------
 NOTAS PARA EL EQUIPO (al hacer git pull)
