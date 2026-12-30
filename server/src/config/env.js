@@ -59,4 +59,12 @@ export const env = {
       ? path.resolve(serverRoot, process.env.REPORT_LOGO_PATH)
       : path.join(serverRoot, "assets", "logo.png"),
   },
+  backups: {
+    // Carpeta donde se guardan los ZIP de backup (ignorada por Git).
+    dir: process.env.BACKUPS_DIR
+      ? path.resolve(serverRoot, process.env.BACKUPS_DIR)
+      : path.join(serverRoot, "backups"),
+    // Base de EspoCRM que se incluye en el backup junto con la local.
+    espocrmDatabase: process.env.BACKUP_ESPOCRM_DATABASE || "espocrm",
+  },
 };

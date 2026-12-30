@@ -17,6 +17,7 @@ import whatsappRoutes from "./routes/whatsappRoutes.js";
 import syncQueueRoutes from "./routes/syncQueueRoutes.js";
 import reportsRoutes from "./routes/reportsRoutes.js";
 import helpRoutes from "./routes/helpRoutes.js";
+import backupRoutes from "./routes/backupRoutes.js";
 
 const PORT = env.port;
 
@@ -35,6 +36,7 @@ export function createApp() {
   app.use("/api/sync-queue", syncQueueRoutes);
   app.use("/api/reports", reportsRoutes);
   app.use("/api/help", helpRoutes);
+  app.use("/api/backups", backupRoutes);
 
   app.use((req, res) => {
     res.status(404).json({ ok: false, error: "Ruta no encontrada." });

@@ -5,6 +5,7 @@ import HistoryView from './components/views/HistoryView.jsx'
 import CashRegisterView from './components/views/CashRegisterView.jsx'
 import HelpView from './components/views/HelpView.jsx'
 import ReportsView from './components/views/ReportsView.jsx'
+import SettingsView from './components/views/SettingsView.jsx'
 import TransitOrdersView from './components/views/TransitOrdersView.jsx'
 import WhatsAppView from './components/views/WhatsAppView.jsx'
 import WhitelistView from './components/views/WhitelistView.jsx'
@@ -60,6 +61,13 @@ const VIEWS = {
     subtitle:
       'Guía de conexión por QR, estado del escuchador, mensajes interceptados y alertas de sincronización.',
     phase: 'Fase 4 · Ayuda y documentación',
+  },
+  configuracion: {
+    path: '/configuracion/',
+    title: 'Configuración',
+    subtitle:
+      'Backups manuales de la base de datos, la configuración y la sesión de WhatsApp.',
+    phase: 'Fase 4 · Administración',
   },
 }
 
@@ -152,6 +160,10 @@ function App() {
             <Route
               path="/ayuda"
               element={<HelpView />}
+            />
+            <Route
+              path="/configuracion"
+              element={<SettingsView />}
             />
             <Route
               path="*"

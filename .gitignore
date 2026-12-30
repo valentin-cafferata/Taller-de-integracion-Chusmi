@@ -7,3 +7,6 @@ node_modules/
 
 # Sesión de Baileys (WhatsApp): credenciales del número vinculado, nunca al repo
 server/auth/
+
+# Backups generados desde la app (contienen dumps y credenciales)
+server/backups/

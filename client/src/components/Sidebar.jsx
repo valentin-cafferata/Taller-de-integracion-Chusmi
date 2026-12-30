@@ -11,6 +11,8 @@ const NAV_ITEMS = [
   { id: 'ayuda', label: 'Ayuda', Icon: HelpIcon },
 ]
 
+const CONFIG_ITEM = { id: 'configuracion', label: 'Configuración', Icon: GearIcon }
+
 const EXTERNAL_ITEMS = [
   { id: 'espocrm', label: 'EspoCRM', href: ESPOCRM_URL, Icon: CloudIcon },
 ]
@@ -53,6 +55,20 @@ export function MobileNav({ activeView, onNavigate }) {
             </button>
           )
         })}
+
+        <button
+          key={CONFIG_ITEM.id}
+          type="button"
+          onClick={() => onNavigate(CONFIG_ITEM.id)}
+          className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+            activeView === CONFIG_ITEM.id
+              ? 'bg-violet-600 text-white'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          <CONFIG_ITEM.Icon className="h-3.5 w-3.5" />
+          {CONFIG_ITEM.label}
+        </button>
 
         {EXTERNAL_ITEMS.map((item) => (
           <a
@@ -114,9 +130,23 @@ export default function Sidebar({ activeView, onNavigate }) {
         ))}
       </nav>
 
-      <div className="border-t border-slate-200 p-4">
-        <p className="text-xs font-medium text-slate-500">Fases 1–4 · Operación y reportes</p>
-        <p className="mt-1 text-xs text-slate-400">Conectado a MariaDB y EspoCRM</p>
+      <div className="border-t border-slate-200 p-3">
+        <button
+          type="button"
+          onClick={() => onNavigate(CONFIG_ITEM.id)}
+          className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
+            activeView === CONFIG_ITEM.id
+              ? 'bg-violet-50 text-violet-700'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <CONFIG_ITEM.Icon className="h-5 w-5 shrink-0" />
+          <span>{CONFIG_ITEM.label}</span>
+        </button>
+        <div className="mt-2 border-t border-slate-200 px-2 pt-3">
+          <p className="text-xs font-medium text-slate-500">Fases 1–4 · Operación y reportes</p>
+          <p className="mt-1 text-xs text-slate-400">Conectado a MariaDB y EspoCRM</p>
+        </div>
       </div>
     </aside>
   )
@@ -279,6 +309,27 @@ function HelpIcon(props) {
       <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21V5.5Z" />
       <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" />
       <path d="M8.5 7h7M8.5 10.5h5" />
+    </svg>
+  )
+}
+
+function GearIcon(props) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="3"
+      />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.7 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.7a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.3 9c.14.35.4.65.73.87.3.2.66.3 1.03.3H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" />
     </svg>
   )
 }

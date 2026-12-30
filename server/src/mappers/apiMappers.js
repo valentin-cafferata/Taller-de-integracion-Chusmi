@@ -516,3 +516,21 @@ export function toCashShiftDetailDto(detail = {}) {
     sales: (detail?.salesRows ?? []).map(toCashSaleSummaryDto),
   };
 }
+
+/**
+ * Backup manual (Configuración → Backups).
+ */
+export function toBackupDto(backup) {
+  if (!backup) return null;
+  const createdAt =
+    backup.createdAt instanceof Date
+      ? backup.createdAt.toISOString()
+      : backup.createdAt ?? null;
+
+  return {
+    id: backup.id,
+    filename: backup.filename,
+    sizeBytes: toNumber(backup.sizeBytes) ?? 0,
+    createdAt,
+  };
+}

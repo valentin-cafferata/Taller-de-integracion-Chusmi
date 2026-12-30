@@ -44,14 +44,15 @@ Módulo Ayuda/Documentación (PDF sección 5):
   [x] CU-05 Notificación de fallas.
 
 Módulo Backups (PDF sección 5):
-  [ ] CU-01 Descargar backup — PENDIENTE (sin UI ni endpoint de backup manual).
-  [ ] CU-02 Actualizar/Generar backup — PENDIENTE (sin generación/actualización
-      de backups desde la app web).
-  Nota: la persistencia de sesión de WhatsApp y la cola offline ante caídas del CRM
-  (RF-01/RF-02 del módulo) ya están cubiertas; faltan los dos CU de backup manual.
+  [x] CU-01 Descargar backup — Configuración → Backups (`GET /api/backups/:id/download`).
+  [x] CU-02 Actualizar/Generar backup — botón “Generar backup” (`POST /api/backups`).
+  Incluye dump de sakura_middleware y espocrm, configuración relevante, sesión de
+  WhatsApp (si existe) y manifest.json dentro de un ZIP; se guarda en server/backups/
+  (ignorada por Git). La sesión de WhatsApp y la cola offline (RF-01/RF-02) ya estaban
+  cubiertas.
 
-RESUMEN: 23 CU completos · 1 CU parcial (Reportes CU-01) · 2 CU pendientes (Backups).
-NO pasar a producción sin completar Reportes CU-01 y Backups CU-01/CU-02.
+RESUMEN: 25 CU completos · 1 CU parcial (Reportes CU-01) · 0 CU pendientes.
+NO pasar a producción sin completar Reportes CU-01 “Búsqueda de reportes”.
 También sigue pendiente SSO Google (requisito de seguridad, no listado como CU).
 
 ==================================================================
@@ -366,11 +367,52 @@ FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
       “Ver mensaje de origen” a `/ayuda/?mensaje=<id_log>`.
     - Notificaciones globales `SystemAlerts.jsx` en `App.jsx` (polling cada 15 s).
     - Tests: `server/test/help.test.js` (8 casos); `npm test` global suma 81 casos.
-[ ] Módulo Backups — CU-01 Descargar backup (pendiente).
-[ ] Módulo Backups — CU-02 Actualizar/Generar backup (pendiente).
-    Implementar interfaz gráfica de backup manual de BD/configuración y endpoints de
-    generación/descarga/actualización. Requisito de cátedra: completar antes de producción.
+[x] Configuración → Backups (hecho 30/12/2026; CU-01, CU-02 y restauración adicional):
+    - Lógica pura: `backupLogic.js` (validación de IDs/fechas, nombres de base seguros,
+      escape de literales/INSERT SQL incluido JSON y manifiesto), `zipBuilder.js` (ZIP sin
+      dependencias con deflate/CRC-32 y `readZip` con validación de rutas/tamaños/CRC) y
+      `restoreLogic.js` (validación de manifiesto/entradas, `splitSqlStatements` y
+      `assertRestorableSqlStatements`).
+    - `backupService.js`: dump lógico transaccional (`START TRANSACTION WITH CONSISTENT
+      SNAPSHOT`, `dateStrings` y `jsonStrings`) de `sakura_middleware` y `espocrm`
+      (tablas, vistas y datos); cada dump incluye `USE \`base\`;`. Corregido: las columnas
+      JSON/objetos se exportan como texto JSON (antes `mysql.escape` las convertía en
+      `` `clave` = valor ``, rompiendo `VentaPOS.detalle_pago`). Incluye
+      `docker-compose.yml`, `espocrm/config-override.php`, `server/.env` y `server/auth/`
+      si existe; agrega `manifest.json` con bases, tablas, filas, tamaños, SHA-256 y
+      advertencias. ZIP en `server/backups/` (ignorada por Git), nombre único
+      `backup-AAAAMMDD-HHMMSS[-n].zip`, escritura con flag `wx`.
+    - `restoreService.js` (mejora adicional pedida por el usuario): `inspectBackupZip`
+      valida el ZIP/manifiesto/hashes sin tocar nada; `restoreBackupFromZip` genera un
+      backup de seguridad automático, pausa worker y WhatsApp, restaura las dos bases
+      (selecciona base, `FOREIGN_KEY_CHECKS=0`, elimina tablas/vistas actuales y ejecuta
+      el dump), restaura configuración con escritura atómica y sesión de WhatsApp si
+      viene en el ZIP; devuelve notas de reinicio. No permite restauraciones concurrentes.
+    - Endpoints `GET /api/backups`, `POST /api/backups`,
+      `GET /api/backups/:id/download` (400 ID inválido, 404 inexistente; descarga
+      `application/zip` con `Content-Disposition: attachment`), `POST /api/backups/inspect`
+      y `POST /api/backups/restore` (ZIP binario, límite 200 MB). Mapper `toBackupDto`.
+    - UI: botón “Configuración” con ícono de engranaje en el pie del Sidebar (y en
+      MobileNav); `SettingsView.jsx` en `/configuracion` con sección Backups, alcance del
+      ZIP, aviso de credenciales sensibles, botón “Generar backup”, resumen, listado y
+      descarga. Además tarjeta “Restaurar backup”: selector de `.zip`, validación previa,
+      modal con fecha/bases/configuración/advertencias y confirmación, resultado con
+      backup de seguridad y notas de reinicio. Preparada para sumar Usuarios/SSO,
+      Notificaciones e Integraciones.
+    - Config: `BACKUPS_DIR=backups`, `BACKUP_ESPOCRM_DATABASE=espocrm` en `.env.example`.
+    - Tests: `server/test/backups.test.js` (9 casos: CRC-32, ZIP round-trip, nombres
+      inseguros, IDs, SQL incluido JSON, manifiesto y mapper) y `server/test/restore.test.js`
+      (7 casos: `readZip`/daños, manifiesto, validaciones, SQL permitido). Integración real
+      verificada generando, inspeccionando, descargando y restaurando un ZIP con las bases
+      reales (10 tablas locales/56 filas y 150 de EspoCRM, `VentaPOS` con JSON intacto) y
+      backup de seguridad automático; backups de prueba limpiados.
+      Nota: los backups generados antes del fix de JSON (30/12/2026) no restauran bien
+      `VentaPOS.detalle_pago`; generar uno nuevo.
+    - Flujo real de restauración: detener `espocrm`/`espocrm-daemon` (recomendado), usar
+      Configuración → Backups → Restaurar backup, y reiniciar backend/contenedores según
+      las notas mostradas.
 [ ] Control de acceso con SSO Google (OAuth 2.0 / OpenID Connect).
+    Cuando se incorpore, restringir Configuración → Backups a administradores.
 
 ------------------------------------------------------------------
 FASE 5 — Pruebas reales y Despliegue final
@@ -386,6 +428,8 @@ ESTADO DE RAMAS (30/12/2026)
 - desarrollo: rama de integración (backend + frontend + docs + Fases 1 a 4).
 - feat/ayuda-documentacion: rama por feature del módulo Ayuda/Documentación y su
   documentación; integrada en `desarrollo` el 30/12/2026.
+- feat/modulo-backups: rama por feature de Configuración → Backups (CU-01/CU-02),
+  creada el 30/12/2026.
 - valen / lucas: ramas personales históricas; no crear nuevas ramas por usuario.
 - Al cierre del 30/12/2026 se adoptó el flujo por features: crear `feat/<nombre>` o
   `fix/<tema>` desde `desarrollo`, commitear ahí, pushear la rama y mergear en `desarrollo`.

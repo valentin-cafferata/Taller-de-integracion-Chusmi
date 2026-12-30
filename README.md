@@ -134,6 +134,8 @@ Vite levanta la UI en http://localhost:5173. La **Caja POS** es parte de esta mi
 | `SYNC_QUEUE_BASE_DELAY_MS` | `10000` | Espera base del backoff exponencial entre reintentos |
 | `SYNC_QUEUE_MAX_DELAY_MS` | `300000` | Tope del backoff exponencial (5 minutos) |
 | `REPORT_LOGO_PATH` | `assets/logo.png` | Logo embebido en las exportaciones `.xls` (relativo a `server/`); reemplazar por el logo institucional real |
+| `BACKUPS_DIR` | `backups` | Carpeta de los ZIP generados por Configuración → Backups (relativa a `server/`, ignorada por Git) |
+| `BACKUP_ESPOCRM_DATABASE` | `espocrm` | Base de EspoCRM que se incluye en el dump del backup |
 
 ### Frontend (`client/.env`)
 
@@ -184,8 +186,16 @@ Todos los endpoints responden JSON con un sobre `{ ok: true, ... }`. Los errores
 | `GET` | `/api/reports` | Catálogo de reportes disponibles (`messages`, `sync-status`, `aliases`, `errors`, `suppliers`, `orders`) con título, descripción y caso de uso |
 | `GET` | `/api/reports/:report` | Genera un reporte filtrado (`?from=&to=`, búsqueda `?q=`, y según el reporte `?status=`, `?entity=`, `?source=`, `?orderType=`) con columnas, resumen y filas camelCase |
 | `GET` | `/api/reports/:report/export?format=xls\|csv` | Exporta el reporte filtrado: `.xls` con logo institucional, título, filtros y estilos; `.csv` UTF-8 con BOM |
+| `GET` | `/api/help/overview` | Estado de WhatsApp, contadores de mensajes, resumen de la cola y alertas activas |
+| `GET` | `/api/help/messages?status=&q=&limit=` | Lista mensajes interceptados para documentación y auditoría |
+| `GET` | `/api/help/messages/:id` | Detalle de un mensaje y su pedido asociado (mensaje de origen) |
+| `GET` | `/api/backups` | Lista los backups disponibles (`id`, `filename`, `sizeBytes`, `createdAt`) |
+| `POST` | `/api/backups` | Genera un backup nuevo (ZIP con dump de `sakura_middleware` y `espocrm`, configuración, sesión de WhatsApp y manifiesto) |
+| `GET` | `/api/backups/:id/download` | Descarga el ZIP del backup indicado como adjunto (400 ID inválido, 404 inexistente) |
+| `POST` | `/api/backups/inspect` | Recibe un ZIP de backup (`application/zip`) y devuelve el resumen validado sin modificar nada |
+| `POST` | `/api/backups/restore` | Restaura un backup subido: valida el ZIP, genera un backup de seguridad automático y reemplaza bases, configuración y sesión de WhatsApp |
 
-> Los endpoints todavía no tienen autenticación. No exponer el backend fuera de `localhost`.
+> Los endpoints todavía no tienen autenticación. No exponer el backend fuera de `localhost`. Los backups contienen credenciales sensibles (`server/.env` y sesión de WhatsApp): guardarlos en un lugar seguro y, cuando se incorpore SSO Google, restringir `/api/backups` y Configuración a administradores.
 
 ### Contrato de datos
 
@@ -250,8 +260,10 @@ Flujo recomendado desde 30/12/2026: crear una rama `feat/<feature>` o `fix/<tema
 - **Cola offline (Fase 4):** `ColaSincronizacion` + worker en segundo plano (`syncQueueService.js`) reintentan contra EspoCRM las operaciones que fallaron por caída del CRM. Los pedidos (`applyStockDeltas`) y la Caja (`createSale`/`voidSale`) intentan actualizar stock en EspoCRM y, si falla, encolan `ACTUALIZAR_STOCK` con el stock objetivo absoluto en la misma transacción local: la venta/recepción/ajuste/cancelación/anulación se completa igual y se sincroniza al recuperar conexión. Reintentos con backoff exponencial, `ERROR` tras 8 intentos para reintento manual (`/api/sync-queue/:id/retry`). Contrato de cola camelCase en `apiMappers.toSyncQueueItemDto`.
 - **Reportes y estadísticas (Fase 4):** `ReportsView.jsx` en `/reportes` con seis reportes exportables (auditoría de mensajes, estado de sincronización, alias, log de errores, métricas de proveedores e historial de pedidos), filtros por fecha/estado/tipo/búsqueda, resumen con tarjetas y exportación `.xls` (logo institucional embebido, encabezado y estilos) o `.csv` (UTF-8 con BOM). El logo se configura con `REPORT_LOGO_PATH` (por defecto `server/assets/logo.png`, genérico hasta contar con el oficial). La recepción de compras registra `Pedido.fecha_recepcion` para calcular la demora promedio de entrega. **CU-02 a CU-08 completos; CU-01 “Búsqueda de reportes” parcial (pendiente antes de producción).**
 - **Ayuda y documentación (Fase 4):** `HelpView.jsx` en `/ayuda` explica qué mensajes interceptó o ignoró el escuchador (con contadores y filtros), permite ver el mensaje de origen de cada pedido y abrir el chat de WhatsApp, incluye la guía paso a paso de vinculación por QR, el switch Activo/Inactivo del escuchador y el detalle de fallas de conexión/sincronización. `SystemAlerts.jsx` muestra notificaciones globales ante fallas de WhatsApp, cola offline con errores/pendientes o servidor caído. Los detalles de pedidos incluyen el enlace “Ver mensaje de origen”.
-- **Frontend:** las vistas de Fase 2 (WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial), la Caja POS de Fase 3, Reportes y Ayuda de Fase 4 están conectadas a la API real.
-- **CU pendientes para producción (requisito de cátedra, ver auditoría en `Roadmap.txt`):** Reportes CU-01 “Búsqueda de reportes” (parcial) y módulo Backups CU-01/CU-02 (descargar y generar/actualizar backup). No pasar a producción sin completarlos.
-- **Próximo:** completar CU pendientes de Reportes/Backups y SSO Google (Fase 4).
+- **Configuración → Backups (Fase 4):** botón “Configuración” (engranaje) en el pie del Sidebar y `SettingsView.jsx` en `/configuracion`. Permite generar (`POST /api/backups`) y descargar (`GET /api/backups/:id/download`) un ZIP con dump de `sakura_middleware` y `espocrm`, `docker-compose.yml`, `espocrm/config-override.php`, `server/.env`, la sesión de WhatsApp si existe y un `manifest.json` con fecha, tablas, filas y SHA-256. Los ZIP quedan en `server/backups/` (ignorada por Git) e incluyen credenciales sensibles: no compartirlos. **CU-01 y CU-02 completos.**
+- **Restaurar backup (mejora adicional):** en la misma vista se elige un ZIP, se valida el manifiesto y se muestra un resumen (fecha, bases, configuración y advertencias) antes de confirmar. Antes de restaurar se genera un backup de seguridad automático; luego se reemplazan `sakura_middleware` y `espocrm`, la configuración y la sesión de WhatsApp incluidas. Al finalizar indica reiniciar el backend y/o los contenedores de EspoCRM según corresponda. **Los backups generados antes del 30/12/2026 (fix de columnas JSON) pueden no restaurar `VentaPOS.detalle_pago`: generar uno nuevo.**
+- **Frontend:** las vistas de Fase 2 (WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial), la Caja POS de Fase 3, Reportes, Ayuda y Configuración de Fase 4 están conectadas a la API real.
+- **CU pendientes para producción (requisito de cátedra, ver auditoría en `Roadmap.txt`):** Reportes CU-01 “Búsqueda de reportes” (parcial). No pasar a producción sin completarlo.
+- **Próximo:** completar Reportes CU-01 y SSO Google (Fase 4).
 
 Detalle completo en `Roadmap.txt`.

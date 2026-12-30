@@ -238,3 +238,47 @@ export async function getHelpMessage(id) {
   const { item } = await request(`/help/messages/${encodeURIComponent(id)}`)
   return item
 }
+
+// ----------------------------------------------------------------------------
+// Configuración · Backups
+// ----------------------------------------------------------------------------
+
+export async function listBackups() {
+  const { items } = await request('/backups')
+  return items
+}
+
+export async function createBackup() {
+  const { item } = await request('/backups', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+  return item
+}
+
+export function getBackupDownloadUrl(id) {
+  return `${BASE}/backups/${encodeURIComponent(id)}/download`
+}
+
+async function uploadBackupZip(path, file) {
+  const response = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip' },
+    body: file,
+  })
+  const body = await response.json().catch(() => ({}))
+  if (!response.ok || body.ok === false) {
+    throw new Error(body.error || `Error ${response.status}`)
+  }
+  return body
+}
+
+export async function inspectBackupFile(file) {
+  const { preview } = await uploadBackupZip('/backups/inspect', file)
+  return preview
+}
+
+export async function restoreBackupFile(file) {
+  const { result } = await uploadBackupZip('/backups/restore', file)
+  return result
+}
