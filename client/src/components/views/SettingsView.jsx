@@ -6,6 +6,7 @@ import {
   listBackups,
   restoreBackupFile,
 } from '../../lib/api.js'
+import { useNotifications } from '../../lib/notificationsContext.js'
 import ProfileSettings from '../settings/ProfileSettings.jsx'
 import UsersSettings from '../settings/UsersSettings.jsx'
 
@@ -62,12 +63,11 @@ function SettingsView() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [creating, setCreating] = useState(false)
-  const [feedback, setFeedback] = useState(null)
   const [inspecting, setInspecting] = useState(false)
   const [pendingRestore, setPendingRestore] = useState(null)
   const [restoring, setRestoring] = useState(false)
-  const [restoreFeedback, setRestoreFeedback] = useState(null)
   const fileInputRef = useRef(null)
+  const { notify } = useNotifications()
 
   const loadBackups = useCallback(async () => {
     setLoading(true)
@@ -88,17 +88,18 @@ function SettingsView() {
 
   async function handleGenerate() {
     setCreating(true)
-    setFeedback(null)
     try {
       const created = await createBackup()
       await loadBackups()
-      setFeedback({
+      notify({
         type: 'success',
+        title: 'Backup generado',
         message: `Backup generado: ${created.filename} (${formatSize(created.sizeBytes)}).`,
       })
     } catch (err) {
-      setFeedback({
+      notify({
         type: 'error',
+        title: 'No se pudo generar el backup',
         message: err?.message || 'No se pudo generar el backup.',
       })
     } finally {
@@ -111,10 +112,10 @@ function SettingsView() {
     event.target.value = ''
     if (!file) return
 
-    setRestoreFeedback(null)
     if (!/\.zip$/i.test(file.name)) {
-      setRestoreFeedback({
+      notify({
         type: 'error',
+        title: 'Archivo inválido',
         message: 'Seleccioná un archivo .zip generado por Configuración → Backups.',
       })
       return
@@ -125,8 +126,9 @@ function SettingsView() {
       const preview = await inspectBackupFile(file)
       setPendingRestore({ file, preview })
     } catch (err) {
-      setRestoreFeedback({
+      notify({
         type: 'error',
+        title: 'No se pudo validar el backup',
         message: err?.message || 'No se pudo validar el archivo de backup.',
       })
     } finally {
@@ -137,21 +139,22 @@ function SettingsView() {
   async function handleConfirmRestore() {
     if (!pendingRestore) return
     setRestoring(true)
-    setRestoreFeedback(null)
     try {
       const result = await restoreBackupFile(pendingRestore.file)
       setPendingRestore(null)
-      setRestoreFeedback({
+      notify({
         type: 'success',
+        title: 'Backup restaurado',
         message: `Backup restaurado correctamente. Se generó el backup de seguridad ${
           result.safetyBackup?.filename ?? 'automático'
         }.`,
-        notes: Array.isArray(result.notes) ? result.notes : [],
+        details: Array.isArray(result.notes) ? result.notes : [],
       })
     } catch (err) {
       setPendingRestore(null)
-      setRestoreFeedback({
+      notify({
         type: 'error',
+        title: 'No se pudo restaurar el backup',
         message: err?.message || 'No se pudo restaurar el backup.',
       })
     } finally {
@@ -252,17 +255,6 @@ function SettingsView() {
           </p>
         </div>
 
-        {feedback && (
-          <div
-            className={`mt-4 rounded-lg border px-3 py-2 text-sm ${
-              feedback.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-rose-200 bg-rose-50 text-rose-800'
-            }`}
-          >
-            {feedback.message}
-          </div>
-        )}
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -308,24 +300,6 @@ function SettingsView() {
           </p>
         </div>
 
-        {restoreFeedback && (
-          <div
-            className={`mt-4 rounded-lg border px-3 py-2 text-sm ${
-              restoreFeedback.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-rose-200 bg-rose-50 text-rose-800'
-            }`}
-          >
-            <p>{restoreFeedback.message}</p>
-            {restoreFeedback.notes?.length > 0 && (
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
-                {restoreFeedback.notes.map((note) => (
-                  <li key={note}>{note}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

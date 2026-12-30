@@ -10,6 +10,7 @@ import {
   normalizeReportFilters,
   renderXlsHtml,
   ReportError,
+  REPORT_CATEGORIES,
   REPORT_DEFINITIONS,
   rowsToCsv,
   summarizeSupplierMetrics,
@@ -31,9 +32,18 @@ test("catálogo define los seis reportes de la especificación", () => {
   for (const definition of REPORT_DEFINITIONS) {
     assert.ok(definition.title);
     assert.ok(definition.description);
+    assert.equal(definition.category, "ESCUCHADOR");
     assert.match(definition.useCase, /^CU-0[2-7]$/);
     assert.ok(getReportColumns(definition.key).length > 0);
   }
+  assert.deepEqual(
+    REPORT_CATEGORIES.map((category) => category.key),
+    ["ESCUCHADOR", "VENTAS"]
+  );
+  assert.equal(
+    REPORT_DEFINITIONS.some((definition) => definition.category === "VENTAS"),
+    false
+  );
 });
 
 test("normaliza filtros de mensajes y recorta la búsqueda", () => {

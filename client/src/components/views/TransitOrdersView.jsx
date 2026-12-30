@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getOrder, listOrders, listProducts, receiveOrder } from '../../lib/api.js'
 import { formatPhone } from '../../lib/validation.js'
+import { useNotifications } from '../../lib/notificationsContext.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 
 const ORDER_TYPE_LABELS = {
@@ -40,8 +41,8 @@ function TransitOrdersView() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [lastRefresh, setLastRefresh] = useState(null)
+  const { notify } = useNotifications()
 
   const [selectedId, setSelectedId] = useState(null)
   const [detail, setDetail] = useState(null)
@@ -110,7 +111,6 @@ function TransitOrdersView() {
     setSelectedId(id)
     setDetail(null)
     setError('')
-    setNotice('')
     setConfirmOpen(false)
     setDetailLoading(true)
 
@@ -137,15 +137,16 @@ function TransitOrdersView() {
     setConfirmOpen(false)
     setReceiving(true)
     setError('')
-    setNotice('')
     try {
       const { item } = await receiveOrder(selectedId)
       await refreshOrders()
       setSelectedId(null)
       setDetail(null)
-      setNotice(
-        `Pedido #${item.id} recibido: el pedido quedó RECIBIDO y el stock se actualizó (si EspoCRM no respondía, queda en cola de sincronización).`,
-      )
+      notify({
+        type: 'success',
+        title: 'Pedido recibido',
+        message: `Pedido #${item.id} recibido: el pedido quedó RECIBIDO y el stock se actualizó (si EspoCRM no respondía, queda en cola de sincronización).`,
+      })
     } catch (err) {
       setError(`No se pudo confirmar la recepción del pedido #${selectedId}: ${err.message}`)
     } finally {
@@ -185,12 +186,6 @@ function TransitOrdersView() {
       {error && selectedId === null && (
         <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
-        </p>
-      )}
-
-      {notice && (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {notice}
         </p>
       )}
 

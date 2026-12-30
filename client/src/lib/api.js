@@ -310,8 +310,8 @@ function buildQuery(params = {}) {
 }
 
 export async function listReports() {
-  const { items } = await request('/reports')
-  return items
+  const { items, categories } = await request('/reports')
+  return { items, categories: categories ?? [] }
 }
 
 export async function getReport(reportKey, filters = {}) {

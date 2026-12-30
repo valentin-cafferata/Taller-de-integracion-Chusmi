@@ -7,6 +7,7 @@ import {
   updateProduct,
 } from '../../lib/api.js'
 import { isValidEan13, normalizeEan13Code } from '../../lib/ean13.js'
+import { useNotifications } from '../../lib/notificationsContext.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 
 function sortProducts(items) {
@@ -71,8 +72,8 @@ function StockView() {
   const [refreshing, setRefreshing] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState('')
-  const [feedback, setFeedback] = useState(null)
   const [query, setQuery] = useState('')
+  const { notify } = useNotifications()
   const [editTarget, setEditTarget] = useState(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState(null)
@@ -112,7 +113,6 @@ function StockView() {
   async function handleRefresh() {
     if (refreshing || syncing) return
     setRefreshing(true)
-    setFeedback(null)
     await loadProducts()
     setRefreshing(false)
   }
@@ -120,22 +120,23 @@ function StockView() {
   async function handleSync() {
     if (syncing || refreshing) return
     setSyncing(true)
-    setFeedback(null)
     try {
       const result = await syncProducts()
       await loadProducts()
       const synced = Number(result?.synced ?? 0)
       const skipped = Array.isArray(result?.skipped) ? result.skipped.length : 0
-      setFeedback({
+      notify({
         type: 'success',
+        title: 'Stock sincronizado',
         message:
           skipped > 0
             ? `Stock actualizado desde EspoCRM: ${synced} productos (${skipped} omitidos).`
             : `Stock actualizado desde EspoCRM: ${synced} productos.`,
       })
     } catch (err) {
-      setFeedback({
+      notify({
         type: 'error',
+        title: 'No se pudo sincronizar',
         message:
           err?.message ||
           'No se pudo sincronizar con EspoCRM. Se muestra la última copia local.',
@@ -161,8 +162,9 @@ function StockView() {
           prev.map((product) => (product.id === item.id ? item : product)),
         ),
       )
-      setFeedback({
+      notify({
         type: 'success',
+        title: 'Producto actualizado',
         message: queued
           ? 'Cambios guardados localmente. EspoCRM no respondió; se sincronizarán automáticamente.'
           : 'Producto actualizado y sincronizado con EspoCRM.',
@@ -173,8 +175,9 @@ function StockView() {
     const item = await createProduct(payload)
     setProducts((prev) => sortProducts([...prev, item]))
     setQuery('')
-    setFeedback({
+    notify({
       type: 'success',
+      title: 'Producto agregado',
       message: 'Producto agregado y sincronizado con EspoCRM.',
     })
   }
@@ -185,14 +188,16 @@ function StockView() {
     try {
       await deleteProduct(deleteTarget.id)
       setProducts((prev) => prev.filter((product) => product.id !== deleteTarget.id))
-      setFeedback({
+      notify({
         type: 'success',
+        title: 'Producto eliminado',
         message: `Producto “${deleteTarget.name}” eliminado.`,
       })
       setDeleteTarget(null)
     } catch (err) {
-      setFeedback({
+      notify({
         type: 'error',
+        title: 'No se pudo eliminar el producto',
         message: err?.message || 'No se pudo eliminar el producto.',
       })
       setDeleteTarget(null)
@@ -318,18 +323,6 @@ function StockView() {
             </p>
           </div>
         </div>
-
-        {feedback && (
-          <div
-            className={`mt-4 rounded-lg border px-3 py-2 text-sm ${
-              feedback.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-rose-200 bg-rose-50 text-rose-800'
-            }`}
-          >
-            {feedback.message}
-          </div>
-        )}
 
         {error && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">

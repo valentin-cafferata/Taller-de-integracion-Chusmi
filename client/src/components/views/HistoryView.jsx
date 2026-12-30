@@ -8,6 +8,7 @@ import {
   updateOrderItems,
 } from '../../lib/api.js'
 import { formatPhone } from '../../lib/validation.js'
+import { useNotifications } from '../../lib/notificationsContext.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 
 const ORDER_TYPE_LABELS = {
@@ -126,8 +127,8 @@ function HistoryView() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [lastRefresh, setLastRefresh] = useState(null)
+  const { notify } = useNotifications()
 
   const [statusFilter, setStatusFilter] = useState('TODOS')
   const [typeFilter, setTypeFilter] = useState('TODOS')
@@ -232,7 +233,6 @@ function HistoryView() {
     setDraft([])
     setNotes('')
     setError('')
-    setNotice('')
     setConfirmCancelOpen(false)
     setDetailLoading(true)
 
@@ -266,7 +266,6 @@ function HistoryView() {
     setDraft(detail.items.map(toDraftItem))
     setNotes(detail.notes ?? '')
     setError('')
-    setNotice('')
   }
 
   function cancelEdit() {
@@ -316,7 +315,6 @@ function HistoryView() {
     if (saving || !detail || !validateDraft()) return
     setSaving(true)
     setError('')
-    setNotice('')
     try {
       const { item } = await updateOrderItems(detail.id, buildItemsPayload(), notes)
       setDetail(item)
@@ -324,11 +322,13 @@ function HistoryView() {
       setNotes(item.notes ?? '')
       setEditMode(false)
       await refreshOrders()
-      setNotice(
-        STOCK_AFFECTED_STATUSES.has(item.status)
+      notify({
+        type: 'success',
+        title: 'Pedido ajustado',
+        message: STOCK_AFFECTED_STATUSES.has(item.status)
           ? `Ajuste del pedido #${item.id} guardado y stock actualizado (si EspoCRM no respondía, queda en cola de sincronización).`
           : `Ajuste del pedido #${item.id} guardado.`,
-      )
+      })
     } catch (err) {
       setError(`No se pudo ajustar el pedido #${detail.id}: ${err.message}`)
     } finally {
@@ -343,7 +343,6 @@ function HistoryView() {
     setConfirmCancelOpen(false)
     setSaving(true)
     setError('')
-    setNotice('')
     try {
       await cancelOrder(orderId, CANCEL_REASON)
       await refreshOrders()
@@ -352,13 +351,16 @@ function HistoryView() {
       setEditMode(false)
       setDraft([])
       setNotes('')
-      setNotice(
-        statusBefore === 'CONFIRMADO'
-          ? `Pedido #${orderId} cancelado: se devolvió el stock y quedó CANCELADO (si EspoCRM no respondía, queda en cola).`
-          : statusBefore === 'RECIBIDO'
-            ? `Pedido #${orderId} cancelado: se descontó el stock recibido y quedó CANCELADO (si EspoCRM no respondía, queda en cola).`
-            : `Pedido #${orderId} cancelado (CANCELADO). El historial se conserva.`,
-      )
+      notify({
+        type: 'success',
+        title: 'Pedido cancelado',
+        message:
+          statusBefore === 'CONFIRMADO'
+            ? `Pedido #${orderId} cancelado: se devolvió el stock y quedó CANCELADO (si EspoCRM no respondía, queda en cola).`
+            : statusBefore === 'RECIBIDO'
+              ? `Pedido #${orderId} cancelado: se descontó el stock recibido y quedó CANCELADO (si EspoCRM no respondía, queda en cola).`
+              : `Pedido #${orderId} cancelado (CANCELADO). El historial se conserva.`,
+      })
     } catch (err) {
       setError(`No se pudo cancelar el pedido #${orderId}: ${err.message}`)
     } finally {
@@ -398,12 +400,6 @@ function HistoryView() {
       {error && selectedId === null && (
         <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
-        </p>
-      )}
-
-      {notice && selectedId === null && (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {notice}
         </p>
       )}
 
@@ -605,12 +601,6 @@ function HistoryView() {
             <div className="space-y-4 px-6 py-5">
               {detailLoading && (
                 <p className="py-10 text-center text-sm text-slate-500">Cargando pedido…</p>
-              )}
-
-              {notice && (
-                <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
-                  {notice}
-                </p>
               )}
 
               {error && (

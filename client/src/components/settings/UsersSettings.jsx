@@ -5,6 +5,7 @@ import {
   updateUser,
 } from '../../lib/api.js'
 import { useAuth } from '../../lib/authContext.js'
+import { useNotifications } from '../../lib/notificationsContext.js'
 import UserAvatar from '../UserAvatar.jsx'
 
 function formatDateTime(value) {
@@ -26,8 +27,8 @@ function UsersSettings() {
   const [loadError, setLoadError] = useState('')
   const [form, setForm] = useState(EMPTY_FORM)
   const [creating, setCreating] = useState(false)
-  const [feedback, setFeedback] = useState(null)
   const [editing, setEditing] = useState(null)
+  const { notify } = useNotifications()
 
   const refresh = useCallback(async () => {
     const items = await listUsers()
@@ -57,18 +58,19 @@ function UsersSettings() {
   async function handleCreate(event) {
     event.preventDefault()
     setCreating(true)
-    setFeedback(null)
     try {
       const created = await createUser(form)
       await refresh()
       setForm(EMPTY_FORM)
-      setFeedback({
+      notify({
         type: 'success',
+        title: 'Usuario creado',
         message: `Usuario creado: ${created.name} (${created.email}).`,
       })
     } catch (err) {
-      setFeedback({
+      notify({
         type: 'error',
+        title: 'No se pudo crear el usuario',
         message: err?.message || 'No se pudo crear el usuario.',
       })
     } finally {
@@ -85,26 +87,33 @@ function UsersSettings() {
       await updateUser(editing.id, payload)
       await refresh()
       setEditing(null)
-      setFeedback({
+      notify({
         type: 'success',
+        title: 'Usuario actualizado',
         message: 'Usuario actualizado.',
       })
     } catch (err) {
-      setFeedback({
+      notify({
         type: 'error',
+        title: 'No se pudo actualizar el usuario',
         message: err?.message || 'No se pudo actualizar el usuario.',
       })
     }
   }
 
   async function handleToggleActive(target) {
-    setFeedback(null)
     try {
       await updateUser(target.id, { active: !target.active })
       await refresh()
+      notify({
+        type: 'success',
+        title: target.active ? 'Usuario desactivado' : 'Usuario activado',
+        message: `${target.name} ahora está ${target.active ? 'inactivo' : 'activo'}.`,
+      })
     } catch (err) {
-      setFeedback({
+      notify({
         type: 'error',
+        title: 'No se pudo cambiar el estado del usuario',
         message: err?.message || 'No se pudo cambiar el estado del usuario.',
       })
     }
@@ -169,17 +178,6 @@ function UsersSettings() {
           </button>
         </form>
 
-        {feedback && (
-          <div
-            className={`mt-4 rounded-lg border px-3 py-2 text-sm ${
-              feedback.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-rose-200 bg-rose-50 text-rose-800'
-            }`}
-          >
-            {feedback.message}
-          </div>
-        )}
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

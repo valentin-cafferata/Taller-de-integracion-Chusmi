@@ -1,4 +1,5 @@
 import UserAvatar from './UserAvatar.jsx'
+import NotificationBell from './NotificationBell.jsx'
 
 const NAV_ITEMS = [
   { id: 'whatsapp', label: 'WhatsApp / Escuchador', Icon: ChatIcon },
@@ -35,6 +36,7 @@ export function MobileNav({ activeView, onNavigate, user, onLogout }) {
         <Brand />
         {user && (
           <div className="ml-auto flex items-center gap-2">
+            <NotificationBell />
             <UserAvatar
               user={user}
               className="h-7 w-7 text-[11px]"
@@ -151,10 +153,6 @@ export default function Sidebar({ activeView, onNavigate, user, onLogout }) {
             </button>
           </div>
         )}
-        <div className="mt-3 border-t border-slate-200 px-2 pt-3">
-          <p className="text-xs font-medium text-slate-500">Fases 1–4 · Operación y reportes</p>
-          <p className="mt-1 text-xs text-slate-400">Conectado a MariaDB y EspoCRM</p>
-        </div>
       </div>
     </aside>
   )

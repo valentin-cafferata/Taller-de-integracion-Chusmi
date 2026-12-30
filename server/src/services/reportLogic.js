@@ -6,9 +6,27 @@
  * logo embebido) a partir de filas ya mapeadas al contrato camelCase.
  */
 
+export const REPORT_CATEGORIES = [
+  {
+    key: "ESCUCHADOR",
+    title: "Escuchador",
+    description: "Reportes de mensajes, pedidos, proveedores y sincronización del escuchador.",
+  },
+  {
+    key: "VENTAS",
+    title: "Ventas",
+    description: "Reportes de ventas de mostrador y caja.",
+  },
+];
+
+export const REPORT_CATEGORY_KEYS = new Set(
+  REPORT_CATEGORIES.map((category) => category.key)
+);
+
 export const REPORT_DEFINITIONS = [
   {
     key: "messages",
+    category: "ESCUCHADOR",
     title: "Auditoría de mensajes",
     description:
       "Registro de mensajes interceptados por el escuchador, su estado y el pedido asociado.",
@@ -16,6 +34,7 @@ export const REPORT_DEFINITIONS = [
   },
   {
     key: "sync-status",
+    category: "ESCUCHADOR",
     title: "Estado de sincronización",
     description:
       "Trabajos de la cola offline, reintentos y estado de sincronización de pedidos y ventas con EspoCRM.",
@@ -23,6 +42,7 @@ export const REPORT_DEFINITIONS = [
   },
   {
     key: "aliases",
+    category: "ESCUCHADOR",
     title: "Equivalencias y diccionario de alias",
     description:
       "Alias de productos interpretados por el parser, con umbral de certeza y equivalencia en el catálogo.",
@@ -30,6 +50,7 @@ export const REPORT_DEFINITIONS = [
   },
   {
     key: "errors",
+    category: "ESCUCHADOR",
     title: "Log de errores",
     description:
       "Errores ocurridos al extraer información de los mensajes o al comunicarse con EspoCRM.",
@@ -37,6 +58,7 @@ export const REPORT_DEFINITIONS = [
   },
   {
     key: "suppliers",
+    category: "ESCUCHADOR",
     title: "Métricas de proveedores",
     description:
       "Frecuencia de pedidos, demora promedio de entrega y tasa de fallo por proveedor.",
@@ -44,6 +66,7 @@ export const REPORT_DEFINITIONS = [
   },
   {
     key: "orders",
+    category: "ESCUCHADOR",
     title: "Historial de pedidos",
     description:
       "Pedidos con ítems, estados, totales, fechas de recepción y estado de sincronización.",

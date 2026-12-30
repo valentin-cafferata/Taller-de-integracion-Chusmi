@@ -11,6 +11,7 @@ import TransitOrdersView from './components/views/TransitOrdersView.jsx'
 import WhatsAppView from './components/views/WhatsAppView.jsx'
 import WhitelistView from './components/views/WhitelistView.jsx'
 import SystemAlerts from './components/SystemAlerts.jsx'
+import NotificationBell from './components/NotificationBell.jsx'
 import LoginView from './components/LoginView.jsx'
 import { useAuth } from './lib/authContext.js'
 
@@ -19,65 +20,55 @@ const VIEWS = {
     path: '/whatsapp/',
     title: 'WhatsApp / Escuchador',
     subtitle: 'Conectá el número de la vinoteca y monitoreá el estado del escuchador.',
-    phase: 'Fase 2 · Escuchador y pedidos',
   },
   whitelist: {
     path: '/whitelist/',
     title: 'Whitelist',
     subtitle: 'Contactos autorizados para enviar pedidos por WhatsApp.',
-    phase: 'Fase 2 · Escuchador y pedidos',
   },
   conciliacion: {
     path: '/conciliacion/',
     title: 'Bandeja de Conciliación',
     subtitle: 'Revisá los pedidos que el parser no pudo interpretar con certeza.',
-    phase: 'Fase 2 · Escuchador y pedidos',
   },
   pedidos: {
     path: '/pedidos/',
     title: 'Pedidos en Tránsito',
     subtitle: 'Seguimiento de la mercadería pendiente de recepción.',
-    phase: 'Fase 2 · Escuchador y pedidos',
   },
   historial: {
     path: '/historial/',
     title: 'Historial de Pedidos',
     subtitle: 'Consultá pedidos cerrados o cancelados, ajustá ítems y revertí stock.',
-    phase: 'Fase 2 · Escuchador y pedidos',
   },
   caja: {
     path: '/caja/',
     title: 'Caja POS',
     subtitle: 'Abrí el turno, cargá productos por EAN o búsqueda manual y cobrá en el mostrador.',
-    phase: 'Fase 3 · Caja POS',
   },
   stock: {
     path: '/stock/',
     title: 'Stock',
     subtitle:
       'Consultá el inventario actualizado de la vinoteca y sincronizalo con EspoCRM.',
-    phase: 'Inventario · Acceso desde cualquier lugar',
   },
   reportes: {
     path: '/reportes/',
     title: 'Reportes y Estadísticas',
     subtitle:
       'Auditoría de mensajes, sincronización, errores, proveedores e historial con exportación.',
-    phase: 'Fase 4 · Resiliencia y reportes',
   },
   ayuda: {
     path: '/ayuda/',
     title: 'Ayuda y Documentación',
     subtitle:
       'Guía de conexión por QR, estado del escuchador, mensajes interceptados y alertas de sincronización.',
-    phase: 'Fase 4 · Ayuda y documentación',
   },
   configuracion: {
     path: '/configuracion/',
     title: 'Configuración',
     subtitle:
       'Backups manuales de la base de datos, la configuración y la sesión de WhatsApp.',
-    phase: 'Fase 4 · Administración',
   },
 }
 
@@ -145,13 +136,16 @@ function App() {
           user={user}
           onLogout={logout}
         />
+        <header className="sticky top-0 z-20 hidden h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-8 backdrop-blur md:flex print:hidden">
+          <p className="text-sm font-medium text-slate-500">
+            Vinoteca Sakura · Panel operativo
+          </p>
+          <NotificationBell />
+        </header>
         <main className="flex-1 p-4 md:p-8">
           <SystemAlerts />
           <header className="mb-6 print:hidden">
-            <p className="text-xs font-semibold uppercase tracking-wider text-violet-600">
-              {current.phase ?? 'Fase 2 · Escuchador y pedidos'}
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold text-slate-900 md:text-3xl">
+            <h1 className="text-2xl font-semibold text-slate-900 md:text-3xl">
               {current.title}
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-slate-500">{current.subtitle}</p>

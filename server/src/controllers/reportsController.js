@@ -14,6 +14,7 @@ import {
   normalizeReportFilters,
   renderXlsHtml,
   ReportError,
+  REPORT_CATEGORIES,
   REPORT_DEFINITIONS,
   REPORT_KEYS,
   rowsToCsv,
@@ -86,6 +87,7 @@ async function buildReportPayload(reportKey, definition, filters) {
 function listReports(req, res) {
   return res.json({
     ok: true,
+    categories: REPORT_CATEGORIES.map((category) => ({ ...category })),
     items: REPORT_DEFINITIONS.map((definition) => ({ ...definition })),
   });
 }

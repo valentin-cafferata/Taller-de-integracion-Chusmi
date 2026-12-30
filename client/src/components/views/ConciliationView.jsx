@@ -9,6 +9,7 @@ import {
   updateOrderItems,
 } from '../../lib/api.js'
 import { formatPhone } from '../../lib/validation.js'
+import { useNotifications } from '../../lib/notificationsContext.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 
 const ORDER_TYPE_LABELS = {
@@ -70,8 +71,8 @@ function ConciliationView() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [lastRefresh, setLastRefresh] = useState(null)
+  const { notify } = useNotifications()
 
   const [selectedId, setSelectedId] = useState(null)
   const [detail, setDetail] = useState(null)
@@ -153,7 +154,6 @@ function ConciliationView() {
     setDraft([])
     setNotes('')
     setError('')
-    setNotice('')
     setConfirmAction(null)
     setDetailLoading(true)
 
@@ -218,14 +218,17 @@ function ConciliationView() {
     if (saving || !validateDraft()) return
     setSaving(true)
     setError('')
-    setNotice('')
     try {
       const { item } = await updateOrderItems(selectedId, buildItemsPayload(), notes)
       setDetail(item)
       setDraft(item.items.map(toDraftItem))
       setNotes(item.notes ?? '')
       await refreshOrders()
-      setNotice(`Cambios del pedido #${item.id} guardados.`)
+      notify({
+        type: 'success',
+        title: 'Pedido actualizado',
+        message: `Cambios del pedido #${item.id} guardados.`,
+      })
     } catch (err) {
       setError(`No se pudo guardar el pedido #${selectedId}: ${err.message}`)
     } finally {
@@ -238,7 +241,6 @@ function ConciliationView() {
     setConfirmAction(null)
     setSaving(true)
     setError('')
-    setNotice('')
     try {
       const { item } = await approveOrder(selectedId, buildItemsPayload())
       await refreshOrders()
@@ -246,11 +248,14 @@ function ConciliationView() {
       setDetail(null)
       setDraft([])
       setNotes('')
-      setNotice(
-        item.orderType === 'VENTA_MAYORISTA'
-          ? `Pedido #${item.id} aprobado: venta mayorista CONFIRMADA y stock actualizado (si EspoCRM no respondía, queda en cola de sincronización).`
-          : `Pedido #${item.id} aprobado: pasó a Pedidos en Tránsito (PENDIENTE_RECEPCION).`,
-      )
+      notify({
+        type: 'success',
+        title: item.orderType === 'VENTA_MAYORISTA' ? 'Venta mayorista aprobada' : 'Pedido aprobado',
+        message:
+          item.orderType === 'VENTA_MAYORISTA'
+            ? `Pedido #${item.id} aprobado: venta mayorista CONFIRMADA y stock actualizado (si EspoCRM no respondía, queda en cola de sincronización).`
+            : `Pedido #${item.id} aprobado: pasó a Pedidos en Tránsito (PENDIENTE_RECEPCION).`,
+      })
     } catch (err) {
       setError(`No se pudo aprobar el pedido #${selectedId}: ${err.message}`)
     } finally {
@@ -263,7 +268,6 @@ function ConciliationView() {
     setConfirmAction(null)
     setSaving(true)
     setError('')
-    setNotice('')
     try {
       const { item } = await cancelOrder(selectedId, CANCEL_REASON)
       await refreshOrders()
@@ -271,7 +275,11 @@ function ConciliationView() {
       setDetail(null)
       setDraft([])
       setNotes('')
-      setNotice(`Pedido #${item.id} descartado (CANCELADO). El historial se conserva.`)
+      notify({
+        type: 'success',
+        title: 'Pedido descartado',
+        message: `Pedido #${item.id} descartado (CANCELADO). El historial se conserva.`,
+      })
     } catch (err) {
       setError(`No se pudo descartar el pedido #${selectedId}: ${err.message}`)
     } finally {
@@ -309,12 +317,6 @@ function ConciliationView() {
       {error && selectedId === null && (
         <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
-        </p>
-      )}
-
-      {notice && (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {notice}
         </p>
       )}
 
@@ -647,12 +649,6 @@ function ConciliationView() {
                     <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
                       Al aprobar esta compra a proveedor el pedido pasa a Pedidos en Tránsito
                       (PENDIENTE_RECEPCION). El stock se impacta al confirmar la recepción.
-                    </p>
-                  )}
-
-                  {notice && (
-                    <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
-                      {notice}
                     </p>
                   )}
 

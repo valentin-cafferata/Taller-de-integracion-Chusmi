@@ -1,5 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { getReport, getReportExportUrl, listReports } from '../../lib/api.js'
+
+const CATEGORY_FALLBACK = [
+  {
+    key: 'ESCUCHADOR',
+    title: 'Escuchador',
+    description: 'Reportes de mensajes, pedidos, proveedores y sincronización del escuchador.',
+  },
+  {
+    key: 'VENTAS',
+    title: 'Ventas',
+    description: 'Reportes de ventas de mostrador y caja.',
+  },
+]
 
 const FILTER_DEFAULTS = {
   from: '',
@@ -171,6 +184,9 @@ function emptyMessage(reportKey) {
 
 function ReportsView() {
   const [catalog, setCatalog] = useState([])
+  const [catalogLoaded, setCatalogLoaded] = useState(false)
+  const [categories, setCategories] = useState(CATEGORY_FALLBACK)
+  const [activeCategory, setActiveCategory] = useState('ESCUCHADOR')
   const [activeKey, setActiveKey] = useState('messages')
   const [filters, setFilters] = useState(FILTER_DEFAULTS)
   const [appliedFilters, setAppliedFilters] = useState(FILTER_DEFAULTS)
@@ -181,18 +197,32 @@ function ReportsView() {
   useEffect(() => {
     let cancelled = false
     listReports()
-      .then((items) => {
-        if (!cancelled) setCatalog(items)
+      .then(({ items, categories: remoteCategories }) => {
+        if (!cancelled) {
+          setCatalog(items)
+          if (remoteCategories?.length > 0) setCategories(remoteCategories)
+        }
       })
       .catch((err) => {
         if (!cancelled) setError(err.message || 'No se pudo cargar el catálogo de reportes.')
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogLoaded(true)
       })
     return () => {
       cancelled = true
     }
   }, [])
 
+  const categoryReports = useMemo(
+    () => catalog.filter((item) => (item.category ?? 'ESCUCHADOR') === activeCategory),
+    [catalog, activeCategory],
+  )
+  const activeCategoryDefinition =
+    categories.find((category) => category.key === activeCategory) ?? null
+
   useEffect(() => {
+    if (activeCategory === 'VENTAS' && categoryReports.length === 0) return
     let cancelled = false
     getReport(activeKey, appliedFilters)
       .then((data) => {
@@ -210,11 +240,31 @@ function ReportsView() {
     return () => {
       cancelled = true
     }
-  }, [activeKey, appliedFilters])
+  }, [activeKey, appliedFilters, activeCategory, categoryReports.length])
 
   const activeDefinition = catalog.find((item) => item.key === activeKey) ?? null
   const statusOptions = STATUS_OPTIONS[activeKey]
   const hasSearch = activeKey !== 'sync-status'
+
+  function selectCategory(categoryKey) {
+    if (categoryKey === activeCategory) return
+    setActiveCategory(categoryKey)
+    setError('')
+    const firstInCategory = catalog.find(
+      (item) => (item.category ?? 'ESCUCHADOR') === categoryKey,
+    )
+    if (firstInCategory) {
+      setActiveKey(firstInCategory.key)
+      const next = { ...FILTER_DEFAULTS, from: filters.from, to: filters.to }
+      setFilters(next)
+      setAppliedFilters(next)
+      setReport(null)
+      setLoading(true)
+    } else {
+      setReport(null)
+      setLoading(false)
+    }
+  }
 
   function selectReport(key) {
     if (key === activeKey) return
@@ -256,32 +306,65 @@ function ReportsView() {
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {catalog.map((item) => {
-          const active = item.key === activeKey
-          return (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => selectReport(item.key)}
-              className={`cursor-pointer rounded-lg border px-3 py-2 text-sm font-medium transition ${
-                active
-                  ? 'border-violet-600 bg-violet-600 text-white shadow-sm'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-violet-200 hover:bg-violet-50 hover:text-violet-700'
-              }`}
-            >
-              {item.title}
-              <span
-                className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                  active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+      <div>
+        <div
+          role="tablist"
+          aria-label="Tipos de reportes"
+          className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm"
+        >
+          {categories.map((category) => {
+            const active = category.key === activeCategory
+            return (
+              <button
+                key={category.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => selectCategory(category.key)}
+                className={`cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                  active
+                    ? 'bg-violet-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-violet-50 hover:text-violet-700'
                 }`}
               >
-                {item.useCase}
-              </span>
-            </button>
-          )
-        })}
+                {category.title}
+              </button>
+            )
+          })}
+        </div>
+        {activeCategoryDefinition?.description && (
+          <p className="mt-2 text-xs text-slate-500">{activeCategoryDefinition.description}</p>
+        )}
       </div>
+
+      {categoryReports.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {categoryReports.map((item) => {
+            const active = item.key === activeKey
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => selectReport(item.key)}
+                className={`cursor-pointer rounded-lg border px-3 py-2 text-sm font-medium transition ${
+                  active
+                    ? 'border-violet-600 bg-violet-600 text-white shadow-sm'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-violet-200 hover:bg-violet-50 hover:text-violet-700'
+                }`}
+              >
+                {item.title}
+                <span
+                  className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                    active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {item.useCase}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {error && (
         <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
@@ -289,6 +372,17 @@ function ReportsView() {
         </p>
       )}
 
+      {catalogLoaded && categoryReports.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-12 text-center shadow-sm">
+          <p className="text-base font-semibold text-slate-700">
+            Todavía no hay reportes de {activeCategoryDefinition?.title ?? 'esta categoría'}.
+          </p>
+          <p className="mt-1 text-sm text-slate-500">
+            Los reportes de ventas se agregarán próximamente en esta sección.
+          </p>
+        </div>
+      ) : (
+        <>
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-start lg:justify-between">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
@@ -535,6 +629,8 @@ function ReportsView() {
           </table>
         </div>
       ) : null}
+        </>
+      )}
     </section>
   )
 }

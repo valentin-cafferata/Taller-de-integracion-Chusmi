@@ -15,6 +15,7 @@ import {
 } from '../../lib/api.js'
 import { isValidEan13, normalizeEan13Code } from '../../lib/ean13.js'
 import { useAuth } from '../../lib/authContext.js'
+import { useNotifications } from '../../lib/notificationsContext.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 
 const PAYMENT_METHODS = [
@@ -1041,7 +1042,7 @@ function CashRegisterView() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const { notify } = useNotifications()
 
   const [cashierName, setCashierName] = useState(
     () => user?.preferences?.cashierName ?? user?.name ?? '',
@@ -1327,7 +1328,6 @@ function CashRegisterView() {
     }
 
     setError('')
-    setNotice('')
     setCart((previous) => {
       const existing = previous.find((item) => item.productId === product.id)
       if (!existing) {
@@ -1499,7 +1499,6 @@ function CashRegisterView() {
     if (openingShift) return
 
     setError('')
-    setNotice('')
     const name = cashierName.trim()
     if (name === '') {
       setError('Ingresá el nombre del cajero para abrir la caja.')
@@ -1523,9 +1522,11 @@ function CashRegisterView() {
       setShift(detail)
       setClosedShift(null)
       setInitialAmount('')
-      setNotice(
-        `Turno #${created.id} abierto por ${created.cashierName} con ${formatCurrency(created.initialAmount)} iniciales.`,
-      )
+      notify({
+        type: 'success',
+        title: 'Caja abierta',
+        message: `Turno #${created.id} abierto por ${created.cashierName} con ${formatCurrency(created.initialAmount)} iniciales.`,
+      })
     } catch (err) {
       setError(`No se pudo abrir la caja: ${err.message}`)
     } finally {
@@ -1537,7 +1538,6 @@ function CashRegisterView() {
     if (submittingSale) return
 
     setError('')
-    setNotice('')
 
     if (cart.length === 0) {
       setError('Agregá al menos un producto al carrito.')
@@ -1589,7 +1589,11 @@ function CashRegisterView() {
 
       setReceipt({ ...sale, cashierName: shift.cashierName })
       resetSaleForm()
-      setNotice(`Venta #${sale.id} registrada por ${formatCurrency(sale.total)}.`)
+      notify({
+        type: 'success',
+        title: 'Venta registrada',
+        message: `Venta #${sale.id} registrada por ${formatCurrency(sale.total)}.`,
+      })
 
       try {
         const { productItems, currentShiftDetail } = await fetchCashState()
@@ -1624,7 +1628,6 @@ function CashRegisterView() {
     if (closingShift || !closePreview.valid) return
 
     setError('')
-    setNotice('')
     setClosingShift(true)
     try {
       const closed = await closeCashShift(shift.id, closePreview.real)
@@ -1637,9 +1640,11 @@ function CashRegisterView() {
       }
       setCloseOpen(false)
       resetSaleForm()
-      setNotice(
-        `Turno #${closed.id} cerrado. Teórico ${formatCurrency(closed.theoreticalFinalAmount)} · Real ${formatCurrency(closed.realFinalAmount)} · Diferencia ${formatCurrency(closed.difference)}.`,
-      )
+      notify({
+        type: 'success',
+        title: 'Caja cerrada',
+        message: `Turno #${closed.id} cerrado. Teórico ${formatCurrency(closed.theoreticalFinalAmount)} · Real ${formatCurrency(closed.realFinalAmount)} · Diferencia ${formatCurrency(closed.difference)}.`,
+      })
     } catch (err) {
       setError(`No se pudo cerrar la caja: ${err.message}`)
     } finally {
@@ -1668,7 +1673,6 @@ function CashRegisterView() {
   async function handleEditSale(id) {
     if (editLoadingId !== null) return
     setError('')
-    setNotice('')
     setEditLoadingId(id)
     try {
       const sale = await getCashSale(id)
@@ -1690,9 +1694,11 @@ function CashRegisterView() {
           }
         : previous,
     )
-    setNotice(
-      `Venta #${updated.id} modificada. Total actualizado: ${formatCurrency(updated.total)}.`,
-    )
+    notify({
+      type: 'success',
+      title: 'Venta modificada',
+      message: `Venta #${updated.id} modificada. Total actualizado: ${formatCurrency(updated.total)}.`,
+    })
 
     try {
       const { productItems, currentShiftDetail } = await fetchCashState()
@@ -1707,7 +1713,6 @@ function CashRegisterView() {
 
   function requestVoid(sale) {
     setError('')
-    setNotice('')
     setSaleToVoid(sale)
   }
 
@@ -1717,14 +1722,17 @@ function CashRegisterView() {
 
     setVoidingSale(true)
     setError('')
-    setNotice('')
     try {
       const voided = await voidCashSale(target.id)
       setSaleToVoid(null)
       if (receipt?.id === voided.id) {
         setReceipt({ ...voided, cashierName: receipt.cashierName ?? shift?.cashierName ?? null })
       }
-      setNotice(`Venta #${voided.id} anulada. El stock se restituyó en EspoCRM.`)
+      notify({
+        type: 'success',
+        title: 'Venta anulada',
+        message: `Venta #${voided.id} anulada. El stock se restituyó en EspoCRM.`,
+      })
 
       try {
         const { productItems, currentShiftDetail } = await fetchCashState()
@@ -1745,7 +1753,6 @@ function CashRegisterView() {
 
   function requestReactivate(sale) {
     setError('')
-    setNotice('')
     setSaleToReactivate(sale)
   }
 
@@ -1755,7 +1762,6 @@ function CashRegisterView() {
 
     setReactivatingSale(true)
     setError('')
-    setNotice('')
     try {
       const reactivated = await reactivateCashSale(target.id)
       setSaleToReactivate(null)
@@ -1765,9 +1771,11 @@ function CashRegisterView() {
           cashierName: receipt.cashierName ?? shift?.cashierName ?? null,
         })
       }
-      setNotice(
-        `Venta #${reactivated.id} reactivada. El stock se volvió a descontar en EspoCRM.`,
-      )
+      notify({
+        type: 'success',
+        title: 'Venta reactivada',
+        message: `Venta #${reactivated.id} reactivada. El stock se volvió a descontar en EspoCRM.`,
+      })
 
       try {
         const { productItems, currentShiftDetail } = await fetchCashState()
@@ -1796,12 +1804,6 @@ function CashRegisterView() {
         {error && (
           <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {error}
-          </p>
-        )}
-
-        {notice && (
-          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-            {notice}
           </p>
         )}
 

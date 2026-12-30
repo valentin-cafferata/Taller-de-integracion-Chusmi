@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../../lib/authContext.js'
+import { useNotifications } from '../../lib/notificationsContext.js'
 import UserAvatar from '../UserAvatar.jsx'
 
 const VIEW_OPTIONS = [
@@ -35,12 +36,11 @@ export default function ProfileSettings() {
     user?.preferences?.defaultView ?? 'whatsapp',
   )
   const [saving, setSaving] = useState(false)
-  const [feedback, setFeedback] = useState(null)
+  const { notify } = useNotifications()
 
   async function handleSubmit(event) {
     event.preventDefault()
     setSaving(true)
-    setFeedback(null)
     try {
       await updateProfile({
         name,
@@ -49,13 +49,15 @@ export default function ProfileSettings() {
           defaultView,
         },
       })
-      setFeedback({
+      notify({
         type: 'success',
+        title: 'Perfil actualizado',
         message: 'Perfil y preferencias guardados.',
       })
     } catch (err) {
-      setFeedback({
+      notify({
         type: 'error',
+        title: 'No se pudo guardar el perfil',
         message: err?.message || 'No se pudo guardar el perfil.',
       })
     } finally {
@@ -173,18 +175,6 @@ export default function ProfileSettings() {
               ))}
             </select>
           </div>
-
-          {feedback && (
-            <div
-              className={`sm:col-span-2 rounded-lg border px-3 py-2 text-sm ${
-                feedback.type === 'success'
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-rose-200 bg-rose-50 text-rose-800'
-              }`}
-            >
-              {feedback.message}
-            </div>
-          )}
 
           <div className="sm:col-span-2">
             <button

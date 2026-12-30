@@ -53,7 +53,7 @@ Módulo Backups (PDF sección 5):
 
 RESUMEN: 25 CU completos · 1 CU parcial (Reportes CU-01) · 0 CU pendientes.
 NO pasar a producción sin completar Reportes CU-01 “Búsqueda de reportes”.
-Autenticación local + Google OAuth implementada (falta cargar credenciales reales de Google Cloud para probar el SSO).
+Autenticación local + Google OAuth implementada y probada en vivo con credenciales reales de Google Cloud (SSO operativo).
 
 ==================================================================
 
@@ -349,8 +349,13 @@ FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
       la setea con `NOW()`. Aplicar el `ALTER TABLE` en bases existentes.
     - Logo genérico en `server/assets/logo.png` (configurable con `REPORT_LOGO_PATH`); se
       reemplaza por el oficial cuando esté disponible.
-    - Frontend: `ReportsView.jsx` en `/reportes` (pestañas, filtros, resumen, tabla y
-      descarga .xls/.csv). `npm test` = 51 casos; integración HTTP verificada con limpieza.
+    - Notificaciones globales: campana (`NotificationBell` + `NotificationsProvider`) en header
+      y navegación móvil con contador de no leídas; las confirmaciones de pedidos, caja,
+      stock, perfil/usuarios/backups se movieron de carteles verdes a la campana.
+    - Frontend: `ReportsView.jsx` en `/reportes` (catálogo dividido en tipos **Escuchador**
+      y **Ventas** —este último vacío hasta agregar sus reportes—, pestañas, filtros,
+      resumen, tabla y descarga .xls/.csv). `npm test` = 51 casos; integración HTTP
+      verificada con limpieza.
 [x] Módulo Ayuda/Documentación (hecho 30/12/2026; CU-01..CU-05):
     - `helpLogic.js` (puro): guía de estados de `LogMensaje` (procesado, revisión manual,
       ignorado, error), nota de whitelist, validación de filtros, contadores, estado de
@@ -423,9 +428,11 @@ FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
       además Configuración → Usuarios permite administrar cuentas.
     - Google OAuth 2.0/OIDC con `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
       `GOOGLE_REDIRECT_URI` (callback `http://localhost:3001/api/auth/google/callback`) y
-      cookie de `state`; vincula por email o crea administrador. Botón visible pero
-      deshabilitado con instructivo mientras falten credenciales (pendiente cargarlas en
-      Google Cloud para probar el flujo real).
+      cookie de `state`; vincula por email o crea administrador. Verificado en vivo con
+      cuenta real de Google Cloud: el botón “Continuar con Google” redirige, vuelve al
+      callback, abre sesión y crea/vincula el usuario. Las credenciales viven solo en
+      `server/.env` (no versionado); si faltan, el botón queda deshabilitado con
+      instructivo.
     - Sesión con cookie httpOnly `sakura_session`, `AUTH_SESSION_TTL_DAYS=7`,
       `AUTH_COOKIE_SECURE`, `CLIENT_URL`. Cierre de sesión revoca el token en BD.
     - Frontend: `AuthProvider`/`authContext`, `LoginView` (registro abierto, login,
