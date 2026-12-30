@@ -140,6 +140,28 @@ export function syncProducts() {
   })
 }
 
+export async function updateProduct(id, payload) {
+  const { item, queued } = await request(`/products/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+  return { item, queued: Boolean(queued) }
+}
+
+export async function createProduct(payload) {
+  const { item } = await request('/products', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return item
+}
+
+export async function deleteProduct(id) {
+  await request(`/products/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
 export async function getProductByEan(code) {
   const { item } = await request(`/products/ean/${encodeURIComponent(code)}`)
   return item

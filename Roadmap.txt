@@ -442,6 +442,17 @@ FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
       a EspoCRM del Sidebar: el usuario remoto solo inicia sesión en el middleware
       (Google o email/contraseña) y no necesita cuenta en EspoCRM; el CRM puede quedar
       en red interna.
+    - Edición de stock: modal “Editar” en `StockView` y `PUT /api/products/:id` para
+      cambiar nombre, EAN-13, precio, stock actual (cantidad) y stock mínimo; valida y
+      actualiza EspoCRM vía API REST + `ProductoCache`, y si EspoCRM no responde encola
+      `PRODUCTO / ACTUALIZAR_PRODUCTO` (nueva operación con migración automática del
+      ENUM al iniciar). `upsertProductsCache` protege ediciones pendientes y una
+      edición directa exitosa descarta trabajos viejos del producto. Tests:
+      `server/test/productLogic.test.js`; verificado en vivo contra MariaDB y EspoCRM
+      restaurando los valores originales. Later: alta (`POST /api/products`) y baja
+      lógica (`DELETE /api/products/:id`) con botones “+ Agregar producto” y
+      “Eliminar” (confirmación) en `StockView`; verificadas en vivo contra EspoCRM
+      y MariaDB con limpieza de los productos de prueba.
     - Nube: `trust proxy` en Express, cookie `secure` por env, CORS con credenciales y
       `CLIENT_URL`/`GOOGLE_REDIRECT_URI` públicos; documentado en README y `.env.example`.
 

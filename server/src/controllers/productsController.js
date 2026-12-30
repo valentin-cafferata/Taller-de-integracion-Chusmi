@@ -1,6 +1,12 @@
 import { query } from "../database/db.js";
 import { toProductDto } from "../mappers/apiMappers.js";
 import { syncProductsFromEspo } from "../services/productSyncService.js";
+import {
+  createProduct as createProductService,
+  deleteProduct as deleteProductService,
+  updateProduct as updateProductService,
+} from "../services/productEditService.js";
+import { ProductError } from "../services/productLogic.js";
 import { isValidEan13, normalizeEan13Code } from "../services/ean13.js";
 
 /**
@@ -84,8 +90,68 @@ async function syncProducts(req, res) {
   }
 }
 
+/**
+ * PUT /api/products/:id
+ * Edita producto (nombre, EAN-13, precio, stock actual y stock mínimo) en
+ * EspoCRM vía API REST y actualiza `ProductoCache`; si EspoCRM no responde,
+ * guarda localmente y encola `PRODUCTO / ACTUALIZAR_PRODUCTO`.
+ */
+async function updateProduct(req, res) {
+  try {
+    const result = await updateProductService(req.params?.id, req.body ?? {});
+    return res.json({
+      ok: true,
+      item: toProductDto(result.productRow),
+      queued: result.queued,
+    });
+  } catch (error) {
+    if (error instanceof ProductError) {
+      return res.status(error.httpStatus).json({ ok: false, error: error.message });
+    }
+    return res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
+/**
+ * POST /api/products
+ * Crea un producto en EspoCRM vía API REST y lo guarda en `ProductoCache`.
+ */
+async function createProduct(req, res) {
+  try {
+    const result = await createProductService(req.body ?? {});
+    return res.status(201).json({
+      ok: true,
+      item: toProductDto(result.productRow),
+    });
+  } catch (error) {
+    if (error instanceof ProductError) {
+      return res.status(error.httpStatus).json({ ok: false, error: error.message });
+    }
+    return res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
+/**
+ * DELETE /api/products/:id
+ * Elimina lógicamente un producto en EspoCRM y lo desactiva en `ProductoCache`.
+ */
+async function deleteProduct(req, res) {
+  try {
+    const result = await deleteProductService(req.params?.id);
+    return res.json({ ok: true, id: result.id });
+  } catch (error) {
+    if (error instanceof ProductError) {
+      return res.status(error.httpStatus).json({ ok: false, error: error.message });
+    }
+    return res.status(500).json({ ok: false, error: error.message });
+  }
+}
+
 export {
   listProducts,
   getProductByEan,
   syncProducts,
+  updateProduct,
+  createProduct,
+  deleteProduct,
 };

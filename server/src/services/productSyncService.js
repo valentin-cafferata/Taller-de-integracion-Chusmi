@@ -83,19 +83,36 @@ export async function upsertProductsCache(espoProducts, { deactivateMissing = tr
     await conn.beginTransaction();
 
     if (validProducts.length > 0) {
-      // 0) Productos con stock pendiente de sincronizar en la cola: no pisar su
-      //    `stock_actual` local con el valor (potencialmente viejo) de EspoCRM.
+      // 0) Productos con stock o edición pendientes de sincronizar en la cola:
+      //    no pisar sus valores locales con los (potencialmente viejos) de EspoCRM.
       const [pendingStockRows] = await conn.query(
         `SELECT DISTINCT JSON_UNQUOTE(JSON_EXTRACT(payload, '$.productId')) AS product_id
          FROM ColaSincronizacion
-         WHERE entidad IN ('PEDIDO', 'VENTA_POS')
-           AND operacion = 'ACTUALIZAR_STOCK'
-           AND estado IN ('PENDIENTE', 'ERROR')`
+         WHERE estado IN ('PENDIENTE', 'ERROR')
+           AND (
+             (entidad IN ('PEDIDO', 'VENTA_POS') AND operacion = 'ACTUALIZAR_STOCK')
+             OR (
+               entidad = 'PRODUCTO'
+               AND operacion IN ('ACTUALIZAR_STOCK', 'ACTUALIZAR_PRODUCTO')
+             )
+           )`
       );
       const protectedStockIds = pendingStockRows
         .map((row) => row.product_id)
         .filter((productId) => typeof productId === "string" && productId.length > 0);
       const protectedStockList = protectedStockIds.join(",");
+
+      const [pendingProductRows] = await conn.query(
+        `SELECT DISTINCT JSON_UNQUOTE(JSON_EXTRACT(payload, '$.productId')) AS product_id
+         FROM ColaSincronizacion
+         WHERE entidad = 'PRODUCTO'
+           AND operacion = 'ACTUALIZAR_PRODUCTO'
+           AND estado IN ('PENDIENTE', 'ERROR')`
+      );
+      const protectedProductIds = pendingProductRows
+        .map((row) => row.product_id)
+        .filter((productId) => typeof productId === "string" && productId.length > 0);
+      const protectedProductList = protectedProductIds.join(",");
 
       // 1) Liberar códigos EAN-13 en filas existentes que colisionen con un id_producto distinto
       //    (por ejemplo: intercambio de código o producto eliminado y recreado).
@@ -137,14 +154,21 @@ export async function upsertProductsCache(espoProducts, { deactivateMissing = tr
            (id_producto, codigo_ean13, nombre, precio_venta, stock_actual, stock_minimo, activo, ultima_sincronizacion)
          VALUES ${valuesSql}
          ON DUPLICATE KEY UPDATE
-           codigo_ean13 = VALUES(codigo_ean13),
-           nombre = VALUES(nombre),
-           precio_venta = VALUES(precio_venta),
+           codigo_ean13 = IF(FIND_IN_SET(VALUES(id_producto), ?) > 0, codigo_ean13, VALUES(codigo_ean13)),
+           nombre = IF(FIND_IN_SET(VALUES(id_producto), ?) > 0, nombre, VALUES(nombre)),
+           precio_venta = IF(FIND_IN_SET(VALUES(id_producto), ?) > 0, precio_venta, VALUES(precio_venta)),
            stock_actual = IF(FIND_IN_SET(VALUES(id_producto), ?) > 0, stock_actual, VALUES(stock_actual)),
-           stock_minimo = VALUES(stock_minimo),
+           stock_minimo = IF(FIND_IN_SET(VALUES(id_producto), ?) > 0, stock_minimo, VALUES(stock_minimo)),
            activo = TRUE,
            ultima_sincronizacion = NOW()`,
-        [...params, protectedStockList]
+        [
+          ...params,
+          protectedProductList,
+          protectedProductList,
+          protectedProductList,
+          protectedStockList,
+          protectedProductList,
+        ]
       );
 
       // 3) Desactivar en caché local los productos que ya no están activos en EspoCRM

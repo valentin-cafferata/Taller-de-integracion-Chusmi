@@ -6,6 +6,8 @@
  * Así se puede testear con `node --test` sin levantar servicios.
  */
 
+import { normalizeProductChanges } from "./productLogic.js";
+
 export const DEFAULT_BASE_DELAY_MS = 10_000;
 export const DEFAULT_MAX_DELAY_MS = 300_000;
 export const MAX_ERROR_LENGTH = 500;
@@ -99,10 +101,33 @@ export function validateStockUpdatePayload(payload) {
 }
 
 /**
+ * Valida el payload de `ACTUALIZAR_PRODUCTO`: `{ productId, ...campos }`
+ * con los mismos campos editables que acepta la API de productos.
+ * Se guarda el estado objetivo completo para que el reintento sea idempotente.
+ */
+export function validateProductUpdatePayload(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("El payload de ACTUALIZAR_PRODUCTO debe ser un objeto.");
+  }
+
+  const productId = typeof payload.productId === "string" ? payload.productId.trim() : "";
+  if (!productId || productId.length > 36) {
+    throw new Error("El payload de ACTUALIZAR_PRODUCTO requiere un 'productId' válido.");
+  }
+
+  const { productId: _ignored, ...rest } = payload;
+  const fields = normalizeProductChanges(rest);
+  return { productId, fields };
+}
+
+/**
  * Ejecuta un trabajo contra EspoCRM usando un cliente inyectado (`espo`).
  *
  * - `ACTUALIZAR_STOCK`: actualiza `CProduct.currentStock` al valor absoluto
  *   del payload (idempotente ante reintentos).
+ * - `ACTUALIZAR_PRODUCTO`: actualiza los campos editables de `CProduct`
+ *   (nombre, EAN-13, precio, stock actual y stock mínimo) con el estado
+ *   objetivo del payload.
  * - `CREAR`: crea un registro (`payload.espoEntity` + `payload.data`) y
  *   devuelve su `crmId`.
  * - `ANULAR`: elimina lógicamente un registro (`payload.espoEntity` +
@@ -122,6 +147,12 @@ export async function executeJob(job, { espo } = {}) {
     case "ACTUALIZAR_STOCK": {
       const { productId, currentStock } = validateStockUpdatePayload(payload);
       await espo.updateEspoRecord("CProduct", productId, { currentStock });
+      return { espoId: productId };
+    }
+
+    case "ACTUALIZAR_PRODUCTO": {
+      const { productId, fields } = validateProductUpdatePayload(payload);
+      await espo.updateEspoRecord("CProduct", productId, fields);
       return { espoId: productId };
     }
 

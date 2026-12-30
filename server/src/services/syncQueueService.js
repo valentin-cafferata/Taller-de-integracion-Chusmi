@@ -12,7 +12,12 @@ import {
 } from "./syncQueueLogic.js";
 
 export const QUEUE_ENTITIES = new Set(["PRODUCTO", "PEDIDO", "VENTA_POS"]);
-export const QUEUE_OPERATIONS = new Set(["CREAR", "ACTUALIZAR_STOCK", "ANULAR"]);
+export const QUEUE_OPERATIONS = new Set([
+  "CREAR",
+  "ACTUALIZAR_STOCK",
+  "ACTUALIZAR_PRODUCTO",
+  "ANULAR",
+]);
 export const QUEUE_STATUSES = new Set(["PENDIENTE", "PROCESADO", "ERROR"]);
 
 const DEFAULT_BATCH_SIZE = 100;
@@ -116,6 +121,58 @@ export async function refreshOriginSyncFlag(executor, entity, referenceId) {
   return synced;
 }
 
+/**
+ * Marca como `PROCESADO` los trabajos pendientes o en error que apuntan al
+ * stock o a la edición de un producto. Se usa cuando una edición directa en
+ * EspoCRM tuvo éxito con el estado objetivo completo: los trabajos viejos
+ * quedarían obsoletos y, al reintentarse, pisarían los valores nuevos.
+ */
+export async function supersedeProductPendingJobs(executor, productId) {
+  const id = String(productId ?? "").trim();
+  if (!id) return 0;
+
+  const [jobs] = await executor.query(
+    `SELECT id_cola, entidad, id_referencia
+     FROM ColaSincronizacion
+     WHERE estado IN ('PENDIENTE', 'ERROR')
+       AND (
+         (entidad = 'PRODUCTO' AND operacion = 'ACTUALIZAR_PRODUCTO' AND id_referencia = ?)
+         OR (
+           operacion = 'ACTUALIZAR_STOCK'
+           AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.productId')) = ?
+         )
+       )
+     FOR UPDATE`,
+    [id, id]
+  );
+
+  if (jobs.length === 0) return 0;
+
+  const ids = jobs.map((job) => job.id_cola);
+  const placeholders = ids.map(() => "?").join(", ");
+  await executor.execute(
+    `UPDATE ColaSincronizacion
+     SET estado = 'PROCESADO', ultimo_error = NULL
+     WHERE id_cola IN (${placeholders}) AND estado IN ('PENDIENTE', 'ERROR')`,
+    ids
+  );
+
+  const origins = new Map();
+  for (const job of jobs) {
+    if (job.entidad === "PEDIDO" || job.entidad === "VENTA_POS") {
+      origins.set(`${job.entidad}:${job.id_referencia}`, {
+        entity: job.entidad,
+        referenceId: job.id_referencia,
+      });
+    }
+  }
+  for (const origin of origins.values()) {
+    await refreshOriginSyncFlag(executor, origin.entity, origin.referenceId);
+  }
+
+  return ids.length;
+}
+
 async function storeOriginCrmId(executor, entity, referenceId, crmId) {
   if (!crmId) return;
 
@@ -205,6 +262,12 @@ export async function processPendingJobs({
 
       if (result?.crmId) {
         await storeOriginCrmId(pool, job.entidad, job.id_referencia, result.crmId);
+      }
+      if (job.entidad === "PRODUCTO" && job.operacion === "ACTUALIZAR_PRODUCTO") {
+        await pool.execute(
+          "UPDATE ProductoCache SET ultima_sincronizacion = NOW() WHERE id_producto = ?",
+          [job.id_referencia]
+        );
       }
       await refreshOriginSyncFlag(pool, job.entidad, job.id_referencia);
       summary.processed++;

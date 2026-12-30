@@ -5,6 +5,7 @@ import cors from "cors";
 import { env } from "./config/env.js";
 import { pool, testConnection } from "./database/db.js";
 import { ensureAuthSchema } from "./database/authSchema.js";
+import { ensureSyncSchema } from "./database/syncSchema.js";
 import { requireAuth } from "./middleware/authMiddleware.js";
 import { syncContactsFromEspo } from "./services/contactSyncService.js";
 import { syncProductsFromEspo } from "./services/productSyncService.js";
@@ -107,6 +108,7 @@ async function runInitialSync() {
 export async function startServer() {
   await testConnection();
   await ensureAuthSchema();
+  await ensureSyncSchema();
   console.log("[DB] Conexión a MariaDB (sakura_middleware) OK.");
 
   const app = createApp();
