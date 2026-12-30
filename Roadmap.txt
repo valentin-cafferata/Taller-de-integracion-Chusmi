@@ -53,7 +53,7 @@ Módulo Backups (PDF sección 5):
 
 RESUMEN: 25 CU completos · 1 CU parcial (Reportes CU-01) · 0 CU pendientes.
 NO pasar a producción sin completar Reportes CU-01 “Búsqueda de reportes”.
-También sigue pendiente SSO Google (requisito de seguridad, no listado como CU).
+Autenticación local + Google OAuth implementada (falta cargar credenciales reales de Google Cloud para probar el SSO).
 
 ==================================================================
 
@@ -411,8 +411,39 @@ FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
     - Flujo real de restauración: detener `espocrm`/`espocrm-daemon` (recomendado), usar
       Configuración → Backups → Restaurar backup, y reiniciar backend/contenedores según
       las notas mostradas.
-[ ] Control de acceso con SSO Google (OAuth 2.0 / OpenID Connect).
-    Cuando se incorpore, restringir Configuración → Backups a administradores.
+[x] Autenticación local y control de acceso con Google (OAuth 2.0 / OpenID Connect).
+    - Tablas locales `Usuario` (perfil, preferencias JSON, rol ADMIN, activo) y
+      `SesionUsuario` (hash SHA-256 del token, vencimiento); `ensureAuthSchema` las crea
+      al iniciar y `schema.sql` las incluye.
+    - Backend: `authLogic.js` (scrypt, tokens opacos, cookies, preferencias, URL OAuth y
+      validación de perfil), `authService.js`, `authMiddleware.js` (protege todo `/api`
+      salvo `/api/health` y `/api/auth` públicos; `requireAdmin` para usuarios y backups),
+      `authController.js`/`usersController.js` y rutas `/api/auth/*` + `/api/users`.
+      Registro público abierto desde el login (cualquiera con el enlace puede crear cuenta);
+      además Configuración → Usuarios permite administrar cuentas.
+    - Google OAuth 2.0/OIDC con `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+      `GOOGLE_REDIRECT_URI` (callback `http://localhost:3001/api/auth/google/callback`) y
+      cookie de `state`; vincula por email o crea administrador. Botón visible pero
+      deshabilitado con instructivo mientras falten credenciales (pendiente cargarlas en
+      Google Cloud para probar el flujo real).
+    - Sesión con cookie httpOnly `sakura_session`, `AUTH_SESSION_TTL_DAYS=7`,
+      `AUTH_COOKIE_SECURE`, `CLIENT_URL`. Cierre de sesión revoca el token en BD.
+    - Frontend: `AuthProvider`/`authContext`, `LoginView` (registro abierto, login,
+      Continuar con Google y errores OAuth), guardas en `App.jsx`, avatar y salir en
+      Sidebar/MobileNav, perfil y vista inicial por usuario (`cashierName` se propone al
+      abrir Caja), y `SettingsView` con secciones Mi perfil, Usuarios y Backups.
+    - Backups (`/api/backups`) y Usuarios restringidos a rol administrador.
+    - Tests: `server/test/auth.test.js` (8 casos); integración real contra MariaDB vía
+      API (registro, login, cookie, perfil, usuarios, logout, bloqueo de endpoints y
+      limpieza de datos de prueba).
+    - Stock remoto: nueva vista `StockView.jsx` en `/stock` (Sidebar/MobileNav) con
+      búsqueda, resumen de stock bajo/sin stock, última sincronización y botón
+      “Sincronizar con EspoCRM” (`POST /api/products/sync`). Se quitó el enlace externo
+      a EspoCRM del Sidebar: el usuario remoto solo inicia sesión en el middleware
+      (Google o email/contraseña) y no necesita cuenta en EspoCRM; el CRM puede quedar
+      en red interna.
+    - Nube: `trust proxy` en Express, cookie `secure` por env, CORS con credenciales y
+      `CLIENT_URL`/`GOOGLE_REDIRECT_URI` públicos; documentado en README y `.env.example`.
 
 ------------------------------------------------------------------
 FASE 5 — Pruebas reales y Despliegue final

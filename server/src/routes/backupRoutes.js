@@ -1,4 +1,5 @@
 import express from "express";
+import { requireAdmin } from "../middleware/authMiddleware.js";
 import {
   create,
   download,
@@ -8,6 +9,9 @@ import {
 } from "../controllers/backupController.js";
 
 const router = express.Router();
+
+// Configuración → Backups solo para administradores.
+router.use(requireAdmin);
 
 const uploadZip = express.raw({
   type: [

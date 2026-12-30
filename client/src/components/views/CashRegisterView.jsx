@@ -14,6 +14,7 @@ import {
   voidCashSale,
 } from '../../lib/api.js'
 import { isValidEan13, normalizeEan13Code } from '../../lib/ean13.js'
+import { useAuth } from '../../lib/authContext.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 
 const PAYMENT_METHODS = [
@@ -1033,6 +1034,7 @@ function EditSaleModal({ sale, products, onClose, onSaved }) {
 }
 
 function CashRegisterView() {
+  const { user } = useAuth()
   const [products, setProducts] = useState([])
   const [shift, setShift] = useState(null)
   const [closedShift, setClosedShift] = useState(null)
@@ -1041,8 +1043,11 @@ function CashRegisterView() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const [cashierName, setCashierName] = useState('')
+  const [cashierName, setCashierName] = useState(
+    () => user?.preferences?.cashierName ?? user?.name ?? '',
+  )
   const [initialAmount, setInitialAmount] = useState('')
+  const [lastRealAmount, setLastRealAmount] = useState('')
   const [openingShift, setOpeningShift] = useState(false)
 
   const [search, setSearch] = useState('')
@@ -1098,7 +1103,9 @@ function CashRegisterView() {
         if (!active) return
         const lastClosed = shiftItems.find((item) => item.status === 'CERRADO')
         if (lastClosed?.realFinalAmount !== null && lastClosed?.realFinalAmount !== undefined) {
-          setInitialAmount(String(lastClosed.realFinalAmount))
+          const lastReal = String(lastClosed.realFinalAmount)
+          setInitialAmount(lastReal)
+          setLastRealAmount(lastReal)
         }
       } catch {
         // Si falla el historial, la apertura sigue funcionando con el campo vacío.
@@ -1624,7 +1631,9 @@ function CashRegisterView() {
       setClosedShift(closed)
       setShift(null)
       if (closed.realFinalAmount !== null && closed.realFinalAmount !== undefined) {
-        setInitialAmount(String(closed.realFinalAmount))
+        const lastReal = String(closed.realFinalAmount)
+        setInitialAmount(lastReal)
+        setLastRealAmount(lastReal)
       }
       setCloseOpen(false)
       resetSaleForm()
@@ -1905,8 +1914,8 @@ function CashRegisterView() {
                     step="0.01"
                     value={initialAmount}
                     onChange={(event) => setInitialAmount(event.target.value)}
-                    onFocus={(event) => event.target.select()}
-                    placeholder="0.00"
+                    onFocus={() => setInitialAmount('')}
+                    placeholder={lastRealAmount !== '' ? lastRealAmount : '0.00'}
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                   />
                 </div>

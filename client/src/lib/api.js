@@ -1,7 +1,15 @@
 const BASE = import.meta.env.VITE_API_URL ?? '/api'
 
+function notifyUnauthorized(path, status) {
+  if (status !== 401 || String(path).startsWith('/auth/')) return
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('sakura:unauthorized'))
+  }
+}
+
 async function request(path, options = {}) {
   const response = await fetch(`${BASE}${path}`, {
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     ...options,
   })
@@ -9,9 +17,79 @@ async function request(path, options = {}) {
   // fetch NO lanza en 4xx/5xx: hay que revisar response.ok a mano
   const body = await response.json().catch(() => ({}))
   if (!response.ok || body.ok === false) {
+    notifyUnauthorized(path, response.status)
     throw new Error(body.error || `Error ${response.status}`)
   }
   return body
+}
+
+// ----------------------------------------------------------------------------
+// Autenticación y usuarios
+// ----------------------------------------------------------------------------
+
+export async function getAuthStatus() {
+  return request('/auth/status')
+}
+
+export function getGoogleLoginUrl() {
+  return `${BASE}/auth/google`
+}
+
+export async function getCurrentUser() {
+  const { user } = await request('/auth/me')
+  return user
+}
+
+export async function login({ email, password }) {
+  const { user } = await request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  })
+  return user
+}
+
+export async function register({ name, email, password }) {
+  const { user } = await request('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name, email, password }),
+  })
+  return user
+}
+
+export function logout() {
+  return request('/auth/logout', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export async function updateProfile(payload) {
+  const { user } = await request('/auth/profile', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+  return user
+}
+
+export async function listUsers() {
+  const { items } = await request('/users')
+  return items
+}
+
+export async function createUser(payload) {
+  const { item } = await request('/users', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return item
+}
+
+export async function updateUser(id, payload) {
+  const { item } = await request(`/users/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+  return item
 }
 
 export async function listContacts() {
@@ -50,9 +128,16 @@ export function syncContacts() {
   return request('/contacts/sync', { method: 'POST' })
 }
 
-export async function listProducts() {
-  const { items } = await request('/products')
+export async function listProducts(params = {}) {
+  const { items } = await request(`/products${buildQuery(params)}`)
   return items
+}
+
+export function syncProducts() {
+  return request('/products/sync', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
 }
 
 export async function getProductByEan(code) {
@@ -263,11 +348,13 @@ export function getBackupDownloadUrl(id) {
 async function uploadBackupZip(path, file) {
   const response = await fetch(`${BASE}${path}`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/zip' },
     body: file,
   })
   const body = await response.json().catch(() => ({}))
   if (!response.ok || body.ok === false) {
+    notifyUnauthorized(path, response.status)
     throw new Error(body.error || `Error ${response.status}`)
   }
   return body

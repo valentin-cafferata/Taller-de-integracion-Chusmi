@@ -6,8 +6,14 @@ import {
   listBackups,
   restoreBackupFile,
 } from '../../lib/api.js'
+import ProfileSettings from '../settings/ProfileSettings.jsx'
+import UsersSettings from '../settings/UsersSettings.jsx'
 
-const SECTIONS = [{ id: 'backups', label: 'Backups' }]
+const SECTIONS = [
+  { id: 'perfil', label: 'Mi perfil' },
+  { id: 'usuarios', label: 'Usuarios' },
+  { id: 'backups', label: 'Backups' },
+]
 
 const BACKUP_CONTENTS = [
   {
@@ -51,7 +57,7 @@ function formatDateTime(value) {
 }
 
 function SettingsView() {
-  const [activeSection, setActiveSection] = useState('backups')
+  const [activeSection, setActiveSection] = useState('perfil')
   const [backups, setBackups] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -178,10 +184,16 @@ function SettingsView() {
           )
         })}
         <span className="ml-auto text-xs text-slate-400">
-          Próximamente: Usuarios / SSO, Notificaciones e Integraciones
+          Próximamente: Notificaciones e Integraciones
         </span>
       </div>
 
+      {activeSection === 'perfil' && <ProfileSettings />}
+
+      {activeSection === 'usuarios' && <UsersSettings />}
+
+      {activeSection === 'backups' && (
+        <>
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -548,6 +560,8 @@ function SettingsView() {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   )

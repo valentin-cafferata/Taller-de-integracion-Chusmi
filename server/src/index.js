@@ -4,11 +4,15 @@ import cors from "cors";
 
 import { env } from "./config/env.js";
 import { pool, testConnection } from "./database/db.js";
+import { ensureAuthSchema } from "./database/authSchema.js";
+import { requireAuth } from "./middleware/authMiddleware.js";
 import { syncContactsFromEspo } from "./services/contactSyncService.js";
 import { syncProductsFromEspo } from "./services/productSyncService.js";
 import { startWhatsApp, stopWhatsApp } from "./services/whatsappService.js";
 import { startSyncWorker, stopSyncWorker } from "./services/syncQueueService.js";
 import healthRoutes from "./routes/healthRoutes.js";
+import authRoutes from "./routes/authRoutes.js";
+import usersRoutes from "./routes/usersRoutes.js";
 import contactsRoutes from "./routes/contactsRoutes.js";
 import productsRoutes from "./routes/productsRoutes.js";
 import ordersRoutes from "./routes/ordersRoutes.js";
@@ -21,13 +25,37 @@ import backupRoutes from "./routes/backupRoutes.js";
 
 const PORT = env.port;
 
+function isAllowedCorsOrigin(origin) {
+  if (!origin) return true;
+  if (origin === env.auth.clientUrl) return true;
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+}
+
 export function createApp() {
   const app = express();
 
-  app.use(cors());
+  // Detrás de un proxy inverso en la nube (HTTPS → HTTP) para que Express
+  // reconozca el origen seguro y las cookies `secure` funcionen.
+  app.set("trust proxy", 1);
+
+  app.use(
+    cors({
+      origin(origin, callback) {
+        callback(null, isAllowedCorsOrigin(origin));
+      },
+      credentials: true,
+    })
+  );
   app.use(express.json());
 
+  // Rutas públicas: salud y autenticación (login, registro inicial, Google).
   app.use("/api/health", healthRoutes);
+  app.use("/api/auth", authRoutes);
+
+  // A partir de acá todo requiere una sesión válida (cookie httpOnly).
+  app.use("/api", requireAuth);
+
+  app.use("/api/users", usersRoutes);
   app.use("/api/contacts", contactsRoutes);
   app.use("/api/products", productsRoutes);
   app.use("/api/orders", ordersRoutes);
@@ -78,6 +106,7 @@ async function runInitialSync() {
 
 export async function startServer() {
   await testConnection();
+  await ensureAuthSchema();
   console.log("[DB] Conexión a MariaDB (sakura_middleware) OK.");
 
   const app = createApp();

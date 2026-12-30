@@ -136,12 +136,18 @@ Vite levanta la UI en http://localhost:5173. La **Caja POS** es parte de esta mi
 | `REPORT_LOGO_PATH` | `assets/logo.png` | Logo embebido en las exportaciones `.xls` (relativo a `server/`); reemplazar por el logo institucional real |
 | `BACKUPS_DIR` | `backups` | Carpeta de los ZIP generados por Configuración → Backups (relativa a `server/`, ignorada por Git) |
 | `BACKUP_ESPOCRM_DATABASE` | `espocrm` | Base de EspoCRM que se incluye en el dump del backup |
+| `AUTH_SESSION_COOKIE` | `sakura_session` | Nombre de la cookie httpOnly de sesión |
+| `AUTH_SESSION_TTL_DAYS` | `7` | Duración de la sesión en días |
+| `AUTH_COOKIE_SECURE` | `false` | `true` en producción con HTTPS |
+| `CLIENT_URL` | `http://localhost:5173` | URL pública del frontend (CORS y redirección post-Google) |
+| `GOOGLE_CLIENT_ID` | — | Client ID de Google OAuth 2.0 / OIDC |
+| `GOOGLE_CLIENT_SECRET` | — | Client Secret de Google OAuth 2.0 / OIDC |
+| `GOOGLE_REDIRECT_URI` | `http://localhost:3001/api/auth/google/callback` | Callback público autorizado en Google Cloud |
 
 ### Frontend (`client/.env`)
 
 | Variable | Default | Descripción |
 |---|---|---|
-| `VITE_ESPOCRM_URL` | `http://localhost:8080` | Link al CRM desde la UI |
 | `VITE_API_URL` | `/api` | Base de la API del backend (en desarrollo Vite la proxea a `http://localhost:3001`) |
 
 ---
@@ -152,7 +158,18 @@ Todos los endpoints responden JSON con un sobre `{ ok: true, ... }`. Los errores
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/health` | Estado de MariaDB y EspoCRM |
+| `GET` | `/api/health` | Estado de MariaDB y EspoCRM (público) |
+| `GET` | `/api/auth/status` | Estado público del login: si hay usuarios, si el registro está abierto y si Google está configurado |
+| `POST` | `/api/auth/register` | Registro público abierto: crea una cuenta con nombre, email y contraseña y abre sesión |
+| `POST` | `/api/auth/login` | Inicia sesión con email y contraseña; guarda una cookie `httpOnly` de sesión |
+| `POST` | `/api/auth/logout` | Revoca la sesión actual y limpia la cookie |
+| `GET` | `/api/auth/me` | Usuario autenticado actual, con sus preferencias |
+| `PUT` | `/api/auth/profile` | Edita nombre y preferencias del usuario (`name`, `preferences.cashierName`, `preferences.defaultView`) |
+| `GET` | `/api/auth/google` | Inicia OAuth 2.0 / OpenID Connect con Google (redirige a Google) |
+| `GET` | `/api/auth/google/callback` | Callback de Google: valida `state`, canjea el código, obtiene el perfil y abre sesión |
+| `GET` | `/api/users` | Lista usuarios (solo administradores) |
+| `POST` | `/api/users` | Crea un usuario local con email y contraseña (solo administradores) |
+| `PUT` | `/api/users/:id` | Edita nombre, contraseña o estado activo de un usuario (solo administradores) |
 | `GET` | `/api/contacts` | Lista contactos desde `ContactoCache` (`?q=`, `?type=PROVEEDOR\|CLIENTE`, `?inWhitelist=true\|false`, `?includeInactive=true`) |
 | `POST` | `/api/contacts` | Crea un contacto en EspoCRM vía API REST y refresca `ContactoCache` |
 | `PUT` | `/api/contacts/:id` | Edita un contacto en EspoCRM y refresca `ContactoCache` |
@@ -195,7 +212,11 @@ Todos los endpoints responden JSON con un sobre `{ ok: true, ... }`. Los errores
 | `POST` | `/api/backups/inspect` | Recibe un ZIP de backup (`application/zip`) y devuelve el resumen validado sin modificar nada |
 | `POST` | `/api/backups/restore` | Restaura un backup subido: valida el ZIP, genera un backup de seguridad automático y reemplaza bases, configuración y sesión de WhatsApp |
 
-> Los endpoints todavía no tienen autenticación. No exponer el backend fuera de `localhost`. Los backups contienen credenciales sensibles (`server/.env` y sesión de WhatsApp): guardarlos en un lugar seguro y, cuando se incorpore SSO Google, restringir `/api/backups` y Configuración a administradores.
+> **Autenticación obligatoria:** salvo `/api/health` y `/api/auth/*` públicos, todos los endpoints requieren una sesión válida (cookie `httpOnly` `sakura_session` persistida en `SesionUsuario`). Cualquier persona con el enlace puede crear una cuenta desde el login (**Creá una** / `POST /api/auth/register`) y también se pueden crear, editar o desactivar usuarios desde **Configuración → Usuarios** (todos tienen rol `ADMIN`). Cada usuario guarda su perfil y preferencias (`cashierName`, `defaultView`) en `Usuario.preferencias`. `/api/backups` y `/api/users` exigen rol administrador. Los backups contienen credenciales sensibles (`server/.env` y sesión de WhatsApp): guardarlos en un lugar seguro.
+>
+> **Google OAuth 2.0 / OIDC:** el botón “Continuar con Google” se habilita cuando `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_REDIRECT_URI` están definidos en `server/.env`. En Google Cloud Console creá un cliente OAuth de tipo “Aplicación web” con la URI de redirección autorizada `http://localhost:3001/api/auth/google/callback` (o la que configures) y el origen `http://localhost:5173`. Si el email de Google coincide con un usuario local, la cuenta se vincula automáticamente; si no existe, se crea un administrador. En producción usar `AUTH_COOKIE_SECURE=true` con HTTPS.
+>
+> **Acceso remoto en la nube (sin cuentas en EspoCRM):** los usuarios remotos inician sesión con Google en el middleware y ven el stock desde la vista **Stock** (`/stock`), que lee `ProductoCache` y sincroniza contra EspoCRM del lado del servidor con la API key. No necesitan usuario ni registro en EspoCRM; el CRM puede quedar en la red interna (solo el middleware expone la API pública). Recomendado: publicar frontend y `/api` bajo el mismo dominio HTTPS con un reverse proxy (Nginx/Caddy/Traefik) y `VITE_API_URL=/api`; configurar `CLIENT_URL=https://tu-dominio`, `GOOGLE_REDIRECT_URI=https://tu-dominio/api/auth/google/callback` (y esa misma URI en Google Cloud), `AUTH_COOKIE_SECURE=true` y `ESPOCRM_URL` apuntando a la URL interna de EspoCRM. Express ya usa `trust proxy` para reconocer el HTTPS del proxy.
 
 ### Contrato de datos
 
@@ -263,7 +284,9 @@ Flujo recomendado desde 30/12/2026: crear una rama `feat/<feature>` o `fix/<tema
 - **Configuración → Backups (Fase 4):** botón “Configuración” (engranaje) en el pie del Sidebar y `SettingsView.jsx` en `/configuracion`. Permite generar (`POST /api/backups`) y descargar (`GET /api/backups/:id/download`) un ZIP con dump de `sakura_middleware` y `espocrm`, `docker-compose.yml`, `espocrm/config-override.php`, `server/.env`, la sesión de WhatsApp si existe y un `manifest.json` con fecha, tablas, filas y SHA-256. Los ZIP quedan en `server/backups/` (ignorada por Git) e incluyen credenciales sensibles: no compartirlos. **CU-01 y CU-02 completos.**
 - **Restaurar backup (mejora adicional):** en la misma vista se elige un ZIP, se valida el manifiesto y se muestra un resumen (fecha, bases, configuración y advertencias) antes de confirmar. Antes de restaurar se genera un backup de seguridad automático; luego se reemplazan `sakura_middleware` y `espocrm`, la configuración y la sesión de WhatsApp incluidas. Al finalizar indica reiniciar el backend y/o los contenedores de EspoCRM según corresponda. **Los backups generados antes del 30/12/2026 (fix de columnas JSON) pueden no restaurar `VentaPOS.detalle_pago`: generar uno nuevo.**
 - **Frontend:** las vistas de Fase 2 (WhatsApp, Whitelist, Conciliación, Pedidos en Tránsito e Historial), la Caja POS de Fase 3, Reportes, Ayuda y Configuración de Fase 4 están conectadas a la API real.
+- **Autenticación, usuarios y SSO Google (Fase 4):** `LoginView.jsx` (email/contraseña con registro público abierto y cambio entre iniciar sesión / crear cuenta + “Continuar con Google”), `AuthProvider` con guardas en `App.jsx`, avatar y cierre de sesión en el Sidebar, y `SettingsView.jsx` con secciones **Mi perfil** (nombre, nombre de cajero, vista inicial), **Usuarios** (alta, edición, contraseña y activación) y **Backups**. Backend: `authLogic.js` (scrypt, tokens opacos, preferencias, state OAuth, perfil Google), `authService.js`, `authMiddleware.js` (protege `/api` salvo health/auth), rutas `/api/auth/*` y `/api/users`, tablas `Usuario` y `SesionUsuario` (se crean solas al iniciar y están en `schema.sql`). El botón de Google queda deshabilitado con explicación hasta cargar credenciales en `server/.env`.
+- **Stock remoto (Fase 4 / nube):** `StockView.jsx` en `/stock` (Sidebar/MobileNav) muestra el inventario desde `ProductoCache` con búsqueda por nombre o EAN-13, totales de productos/unidades, alertas de stock bajo y sin stock, última sincronización y botón “Sincronizar con EspoCRM” (`POST /api/products/sync`). Se accede con la sesión del middleware (Google o email/contraseña) desde cualquier lugar; se quitó el enlace directo a EspoCRM del Sidebar para que el usuario no necesite una cuenta en el CRM.
 - **CU pendientes para producción (requisito de cátedra, ver auditoría en `Roadmap.txt`):** Reportes CU-01 “Búsqueda de reportes” (parcial). No pasar a producción sin completarlo.
-- **Próximo:** completar Reportes CU-01 y SSO Google (Fase 4).
+- **Próximo:** completar Reportes CU-01 y cargar credenciales de Google Cloud para probar el SSO real.
 
 Detalle completo en `Roadmap.txt`.

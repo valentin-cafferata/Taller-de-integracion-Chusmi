@@ -67,4 +67,21 @@ export const env = {
     // Base de EspoCRM que se incluye en el backup junto con la local.
     espocrmDatabase: process.env.BACKUP_ESPOCRM_DATABASE || "espocrm",
   },
+  auth: {
+    // Nombre de la cookie httpOnly que transporta el token de sesión.
+    cookieName: process.env.AUTH_SESSION_COOKIE || "sakura_session",
+    // Duración de la sesión en días.
+    sessionTtlDays: Number(process.env.AUTH_SESSION_TTL_DAYS || 7),
+    // Activar en producción con HTTPS.
+    cookieSecure: isEnabled(process.env.AUTH_COOKIE_SECURE),
+    // URL del frontend a la que se redirige después del login con Google.
+    clientUrl: process.env.CLIENT_URL || "http://localhost:5173",
+    google: {
+      clientId: process.env.GOOGLE_CLIENT_ID || "",
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
+      redirectUri:
+        process.env.GOOGLE_REDIRECT_URI ||
+        "http://localhost:3001/api/auth/google/callback",
+    },
+  },
 };

@@ -6,10 +6,13 @@ import CashRegisterView from './components/views/CashRegisterView.jsx'
 import HelpView from './components/views/HelpView.jsx'
 import ReportsView from './components/views/ReportsView.jsx'
 import SettingsView from './components/views/SettingsView.jsx'
+import StockView from './components/views/StockView.jsx'
 import TransitOrdersView from './components/views/TransitOrdersView.jsx'
 import WhatsAppView from './components/views/WhatsAppView.jsx'
 import WhitelistView from './components/views/WhitelistView.jsx'
 import SystemAlerts from './components/SystemAlerts.jsx'
+import LoginView from './components/LoginView.jsx'
+import { useAuth } from './lib/authContext.js'
 
 const VIEWS = {
   whatsapp: {
@@ -48,6 +51,13 @@ const VIEWS = {
     subtitle: 'Abrí el turno, cargá productos por EAN o búsqueda manual y cobrá en el mostrador.',
     phase: 'Fase 3 · Caja POS',
   },
+  stock: {
+    path: '/stock/',
+    title: 'Stock',
+    subtitle:
+      'Consultá el inventario actualizado de la vinoteca y sincronizalo con EspoCRM.',
+    phase: 'Inventario · Acceso desde cualquier lugar',
+  },
   reportes: {
     path: '/reportes/',
     title: 'Reportes y Estadísticas',
@@ -84,9 +94,23 @@ function viewFromPath(pathname) {
   return match ? match[0] : DEFAULT_VIEW
 }
 
+function homePathFor(user) {
+  const preferred = user?.preferences?.defaultView
+  return VIEWS[preferred]?.path ?? VIEWS[DEFAULT_VIEW].path
+}
+
+function AuthLoading() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+      Verificando sesión...
+    </div>
+  )
+}
+
 function App() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { user, loading, logout } = useAuth()
 
   const view = viewFromPath(location.pathname)
   const current = VIEWS[view]
@@ -96,16 +120,30 @@ function App() {
     if (next) navigate(next.path)
   }
 
+  if (loading) {
+    return <AuthLoading />
+  }
+
+  if (!user) {
+    return <LoginView />
+  }
+
+  const homePath = homePathFor(user)
+
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-800">
       <Sidebar
         activeView={view}
         onNavigate={handleNavigate}
+        user={user}
+        onLogout={logout}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <MobileNav
           activeView={view}
           onNavigate={handleNavigate}
+          user={user}
+          onLogout={logout}
         />
         <main className="flex-1 p-4 md:p-8">
           <SystemAlerts />
@@ -124,7 +162,7 @@ function App() {
               path="/"
               element={
                 <Navigate
-                  to={VIEWS.whatsapp.path}
+                  to={homePath}
                   replace
                 />
               }
@@ -154,6 +192,10 @@ function App() {
               element={<CashRegisterView />}
             />
             <Route
+              path="/stock"
+              element={<StockView />}
+            />
+            <Route
               path="/reportes"
               element={<ReportsView />}
             />
@@ -169,7 +211,7 @@ function App() {
               path="*"
               element={
                 <Navigate
-                  to={VIEWS.whatsapp.path}
+                  to={homePath}
                   replace
                 />
               }

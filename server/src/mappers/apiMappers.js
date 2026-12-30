@@ -11,6 +11,7 @@
  * (`PROVEEDOR` / `CLIENTE`), porque son términos del dominio.
  */
 
+import { parsePreferences } from "../services/authLogic.js";
 import { computeSupplierMetrics } from "../services/reportLogic.js";
 
 /**
@@ -514,6 +515,27 @@ export function toCashShiftDetailDto(detail = {}) {
     ...shift,
     summary: detail?.summary ?? null,
     sales: (detail?.salesRows ?? []).map(toCashSaleSummaryDto),
+  };
+}
+
+/**
+ * Usuario autenticado / gestión de usuarios.
+ */
+export function toUserDto(row) {
+  if (!row) return null;
+  return {
+    id: row.id_usuario,
+    name: row.nombre,
+    email: row.email,
+    picture: row.foto_url ?? null,
+    role: row.rol ?? "ADMIN",
+    active: Boolean(row.activo),
+    hasPassword: Boolean(row.password_hash),
+    hasGoogle: Boolean(row.google_sub),
+    preferences: parsePreferences(row.preferencias),
+    lastLoginAt: toIsoString(row.ultimo_acceso),
+    createdAt: toIsoString(row.created_at),
+    updatedAt: toIsoString(row.updated_at),
   };
 }
 

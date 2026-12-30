@@ -1,4 +1,4 @@
-const ESPOCRM_URL = import.meta.env.VITE_ESPOCRM_URL ?? 'http://localhost:8080'
+import UserAvatar from './UserAvatar.jsx'
 
 const NAV_ITEMS = [
   { id: 'whatsapp', label: 'WhatsApp / Escuchador', Icon: ChatIcon },
@@ -7,15 +7,12 @@ const NAV_ITEMS = [
   { id: 'pedidos', label: 'Pedidos en Tránsito', Icon: TruckIcon },
   { id: 'historial', label: 'Historial', Icon: HistoryIcon },
   { id: 'caja', label: 'Caja POS', Icon: CardIcon },
+  { id: 'stock', label: 'Stock', Icon: BoxIcon },
   { id: 'reportes', label: 'Reportes', Icon: ChartIcon },
   { id: 'ayuda', label: 'Ayuda', Icon: HelpIcon },
 ]
 
 const CONFIG_ITEM = { id: 'configuracion', label: 'Configuración', Icon: GearIcon }
-
-const EXTERNAL_ITEMS = [
-  { id: 'espocrm', label: 'EspoCRM', href: ESPOCRM_URL, Icon: CloudIcon },
-]
 
 function Brand() {
   return (
@@ -31,11 +28,29 @@ function Brand() {
   )
 }
 
-export function MobileNav({ activeView, onNavigate }) {
+export function MobileNav({ activeView, onNavigate, user, onLogout }) {
   return (
     <div className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur md:hidden print:hidden">
       <div className="flex items-center gap-2 px-4 pt-3">
         <Brand />
+        {user && (
+          <div className="ml-auto flex items-center gap-2">
+            <UserAvatar
+              user={user}
+              className="h-7 w-7 text-[11px]"
+            />
+            <span className="max-w-24 truncate text-xs font-medium text-slate-600">
+              {user.name}
+            </span>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
+            >
+              Salir
+            </button>
+          </div>
+        )}
       </div>
       <div className="flex gap-1 overflow-x-auto px-2 py-2">
         {NAV_ITEMS.map((item) => {
@@ -69,24 +84,12 @@ export function MobileNav({ activeView, onNavigate }) {
           <CONFIG_ITEM.Icon className="h-3.5 w-3.5" />
           {CONFIG_ITEM.label}
         </button>
-
-        {EXTERNAL_ITEMS.map((item) => (
-          <a
-            key={item.id}
-            href={item.href}
-            target="_blank"
-            rel="noreferrer"
-            className="whitespace-nowrap rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-200"
-          >
-            {item.label} ↗
-          </a>
-        ))}
       </div>
     </div>
   )
 }
 
-export default function Sidebar({ activeView, onNavigate }) {
+export default function Sidebar({ activeView, onNavigate, user, onLogout }) {
   return (
     <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex print:hidden">
       <div className="flex h-16 items-center gap-3 border-b border-slate-200 px-5">
@@ -113,21 +116,6 @@ export default function Sidebar({ activeView, onNavigate }) {
           )
         })}
 
-        <div className="my-3 border-t border-slate-200" />
-
-        {EXTERNAL_ITEMS.map((item) => (
-          <a
-            key={item.id}
-            href={item.href}
-            target="_blank"
-            rel="noreferrer"
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-          >
-            <item.Icon className="h-5 w-5 shrink-0" />
-            <span className="flex-1">{item.label}</span>
-            <ExternalIcon className="h-3.5 w-3.5 text-slate-400" />
-          </a>
-        ))}
       </nav>
 
       <div className="border-t border-slate-200 p-3">
@@ -143,12 +131,49 @@ export default function Sidebar({ activeView, onNavigate }) {
           <CONFIG_ITEM.Icon className="h-5 w-5 shrink-0" />
           <span>{CONFIG_ITEM.label}</span>
         </button>
-        <div className="mt-2 border-t border-slate-200 px-2 pt-3">
+        {user && (
+          <div className="mt-3 flex items-center gap-2.5 border-t border-slate-200 px-1 pt-3">
+            <UserAvatar user={user} />
+            <div className="min-w-0 flex-1 leading-tight">
+              <p className="truncate text-sm font-medium text-slate-800">
+                {user.name}
+              </p>
+              <p className="truncate text-xs text-slate-500">{user.email}</p>
+            </div>
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Cerrar sesión"
+              aria-label="Cerrar sesión"
+              className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            >
+              <LogoutIcon className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+        <div className="mt-3 border-t border-slate-200 px-2 pt-3">
           <p className="text-xs font-medium text-slate-500">Fases 1–4 · Operación y reportes</p>
           <p className="mt-1 text-xs text-slate-400">Conectado a MariaDB y EspoCRM</p>
         </div>
       </div>
     </aside>
+  )
+}
+
+function LogoutIcon(props) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
+      <path d="M10 17l5-5-5-5M15 12H3" />
+    </svg>
   )
 }
 
@@ -334,7 +359,7 @@ function GearIcon(props) {
   )
 }
 
-function CloudIcon(props) {
+function BoxIcon(props) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -345,23 +370,9 @@ function CloudIcon(props) {
       strokeLinejoin="round"
       {...props}
     >
-      <path d="M17.5 19a4.5 4.5 0 0 0 .6-8.96A6 6 0 0 0 6.2 9.5 4 4 0 0 0 7 19h10.5Z" />
-    </svg>
-  )
-}
-
-function ExternalIcon(props) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+      <path d="M21 8 12 3 3 8v8l9 5 9-5V8Z" />
+      <path d="m3 8 9 5 9-5M12 13v8" />
+      <path d="m7.5 5.5 9 5" />
     </svg>
   )
 }
