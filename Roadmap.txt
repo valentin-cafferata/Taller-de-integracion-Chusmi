@@ -34,7 +34,7 @@ Módulo Reportes y Estadísticas (PDF sección 5):
   [x] CU-05 Log de errores.
   [x] CU-06 Métricas de proveedores.
   [x] CU-07 Historial de pedidos.
-  [x] CU-08 Exportación a Excel (.xls con logo / .csv).
+  [x] CU-08 Exportación a Excel (.xlsx real con logo embebido / .csv).
 
 Módulo Ayuda/Documentación (PDF sección 5):
   [x] CU-01 Información de mensajes.
@@ -337,25 +337,30 @@ FASE 4 — Resiliencia, Reportes, Ayuda y Seguridad
     - PENDIENTE CU-01 "Búsqueda de reportes": falta buscador en el catálogo y mapeo
       explícito del caso de uso (ver auditoría al inicio del archivo).
     - `reportLogic.js` (puro): catálogo, columnas en español, validación de filtros por
-      reporte (fechas, estado, entidad, origen, tipo, búsqueda), métricas de proveedores,
-      CSV UTF-8 con BOM y XLS HTML con logo base64, estilos, filtros y resumen.
+      reporte (fechas, estado, entidad, origen, tipo, búsqueda), métricas de proveedores y
+      CSV UTF-8 con BOM. `reportXlsx.js` (puro): libro `.xlsx` OOXML real armado con
+      `buildZip` (estilos, encabezado fijo, filas cebra, filtros, resumen y logo PNG/JPEG
+      embebido como imagen nativa en `xl/drawings` + `xl/media`). Se reemplazó el viejo
+      HTML `.xls` con data URI porque Excel no carga imágenes data URI.
     - `reportService.js`: seis reportes sobre la BD local con tope de 2000 filas —
       `messages` (LogMensaje), `sync-status` (ColaSincronizacion + sincronizado_crm),
       `aliases` (AliasProducto), `errors` (mensajes + cola CRM), `suppliers` (frecuencia,
       tasa de fallo y demora promedio con `Pedido.fecha_recepcion`) y `orders` (historial).
     - Endpoints `GET /api/reports`, `GET /api/reports/:report` y
-      `GET /api/reports/:report/export?format=xls|csv`; DTOs camelCase en `apiMappers.js`.
+      `GET /api/reports/:report/export?format=xlsx|csv` (`xls` como alias de `xlsx`);
+      DTOs camelCase en `apiMappers.js`.
     - Migración local: `Pedido.fecha_recepcion DATETIME NULL` (en `schema.sql`); `receiveOrder`
       la setea con `NOW()`. Aplicar el `ALTER TABLE` en bases existentes.
-    - Logo genérico en `server/assets/logo.png` (configurable con `REPORT_LOGO_PATH`); se
-      reemplaza por el oficial cuando esté disponible.
+    - Logo oficial Sakura en `server/assets/logo.png` (PNG horizontal 840x220, recortado
+      del original 1080x1080; configurable con `REPORT_LOGO_PATH`). Si falta, el libro
+      muestra el respaldo textual "Vinoteca Sakura".
     - Notificaciones globales: campana (`NotificationBell` + `NotificationsProvider`) en header
       y navegación móvil con contador de no leídas; las confirmaciones de pedidos, caja,
       stock, perfil/usuarios/backups se movieron de carteles verdes a la campana.
     - Frontend: `ReportsView.jsx` en `/reportes` (catálogo dividido en tipos **Escuchador**
       y **Ventas** —este último vacío hasta agregar sus reportes—, pestañas, filtros,
-      resumen, tabla y descarga .xls/.csv). `npm test` = 51 casos; integración HTTP
-      verificada con limpieza.
+      resumen, tabla y descarga .xlsx/.csv). Integración HTTP verificada con limpieza;
+      `.xlsx` real renderizado con LibreOffice mostrando el logo embebido.
 [x] Módulo Ayuda/Documentación (hecho 30/12/2026; CU-01..CU-05):
     - `helpLogic.js` (puro): guía de estados de `LogMensaje` (procesado, revisión manual,
       ignorado, error), nota de whitelist, validación de filtros, contadores, estado de
@@ -506,5 +511,5 @@ NOTAS PARA EL EQUIPO (al hacer git pull)
   `server/test-crm.js`, que modifica stock real en EspoCRM).
 - Reportes: tras este pull, aplicar una vez en `sakura_middleware`
   `ALTER TABLE Pedido ADD COLUMN fecha_recepcion DATETIME NULL AFTER id_crm;` (también está
-  en `schema.sql`). El logo de `.xls` es genérico (`server/assets/logo.png`); para cambiarlo,
-  reemplazar el archivo o definir `REPORT_LOGO_PATH` en `server/.env`.
+  en `schema.sql`). El logo de `.xlsx` es el oficial de Sakura (`server/assets/logo.png`);
+  para cambiarlo, reemplazar el archivo o definir `REPORT_LOGO_PATH` en `server/.env`.

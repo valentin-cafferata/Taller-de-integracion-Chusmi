@@ -8,13 +8,14 @@ import {
   formatExportValue,
   getReportColumns,
   normalizeReportFilters,
-  renderXlsHtml,
   ReportError,
   REPORT_CATEGORIES,
   REPORT_DEFINITIONS,
   rowsToCsv,
   summarizeSupplierMetrics,
 } from "../src/services/reportLogic.js";
+import { parseLogoDataUri, renderXlsxWorkbook } from "../src/services/reportXlsx.js";
+import { readZip } from "../src/services/zipBuilder.js";
 import {
   toAliasReportDto,
   toErrorLogDto,
@@ -130,8 +131,11 @@ test("rowsToCsv arma UTF-8 con BOM, encabezados y escape correcto", () => {
   assert.equal(lines[2], '2,"linea1\nlinea2",No,');
 });
 
-test("renderXlsHtml incluye logo, título y escapa contenido", () => {
-  const html = renderXlsHtml({
+const TINY_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+test("renderXlsxWorkbook incluye logo embebido, título y escapa contenido", () => {
+  const buffer = renderXlsxWorkbook({
     title: "Auditoría <script>",
     subtitle: "Mensajes",
     columns: [
@@ -139,42 +143,87 @@ test("renderXlsHtml incluye logo, título y escapa contenido", () => {
       { key: "rawText", label: "Texto" },
     ],
     rows: [{ id: 1, rawText: "<b>hola</b>" }],
-    logoDataUri: "data:image/png;base64,AAAA",
+    logoDataUri: `data:image/png;base64,${TINY_PNG_BASE64}`,
     generatedAt: "2026-12-29T15:30:00.000Z",
     filterSummary: "Desde 2026-12-01",
     summary: [{ key: "total", label: "Total", value: 1 }],
+    now: new Date("2026-12-29T15:30:00.000Z"),
   });
 
-  assert.ok(html.includes('src="data:image/png;base64,AAAA"'));
-  assert.ok(html.includes("Auditoría &lt;script&gt;"));
-  assert.ok(html.includes("&lt;b&gt;hola&lt;/b&gt;"));
-  assert.ok(html.includes("Generado: 29/12/2026 15:30"));
-  assert.ok(html.includes("Filtros: Desde 2026-12-01"));
-  assert.ok(html.includes("Total: 1"));
-  assert.ok(html.includes("Texto"));
-  assert.ok(!html.includes("<script>"));
+  assert.ok(Buffer.isBuffer(buffer));
+  const entries = readZip(buffer);
+  assert.ok(entries.has("[Content_Types].xml"));
+  assert.ok(entries.has("xl/workbook.xml"));
+  assert.ok(entries.has("xl/styles.xml"));
+  assert.ok(entries.has("xl/drawings/drawing1.xml"));
+  assert.ok(entries.has("xl/drawings/_rels/drawing1.xml.rels"));
+  assert.ok(entries.has("xl/worksheets/_rels/sheet1.xml.rels"));
+  assert.ok(entries.has("xl/media/logo.png"));
+  assert.deepEqual(entries.get("xl/media/logo.png"), Buffer.from(TINY_PNG_BASE64, "base64"));
+
+  const sheet = entries.get("xl/worksheets/sheet1.xml").toString("utf8");
+  assert.ok(sheet.includes("<drawing r:id=\"rId1\"/>"));
+  assert.ok(sheet.includes("Auditoría &lt;script&gt;"));
+  assert.ok(sheet.includes("&lt;b&gt;hola&lt;/b&gt;"));
+  assert.ok(sheet.includes("Generado: 29/12/2026 15:30"));
+  assert.ok(sheet.includes("Filtros: Desde 2026-12-01"));
+  assert.ok(sheet.includes("Total: 1"));
+  assert.ok(sheet.includes("Texto"));
+  assert.ok(!sheet.includes("<script>"));
+
+  const drawingRels = entries.get("xl/drawings/_rels/drawing1.xml.rels").toString("utf8");
+  assert.ok(drawingRels.includes("../media/logo.png"));
+  assert.ok(
+    entries.get("[Content_Types].xml").toString("utf8").includes("/xl/drawings/drawing1.xml")
+  );
 });
 
-test("renderXlsHtml sin datos muestra fila vacía y respaldo de logo", () => {
-  const html = renderXlsHtml({
+test("renderXlsxWorkbook sin datos omite el logo y muestra respaldo textual", () => {
+  const buffer = renderXlsxWorkbook({
     title: "Historial",
     columns: [{ key: "id", label: "Nº pedido" }],
     rows: [],
     logoDataUri: null,
+    now: new Date("2026-12-29T15:30:00.000Z"),
   });
 
-  assert.ok(html.includes("Vinoteca Sakura"));
-  assert.ok(html.includes("Sin datos para los filtros seleccionados."));
+  const entries = readZip(buffer);
+  assert.ok(!entries.has("xl/drawings/drawing1.xml"));
+  assert.ok(!entries.has("xl/worksheets/_rels/sheet1.xml.rels"));
+  const sheet = entries.get("xl/worksheets/sheet1.xml").toString("utf8");
+  assert.ok(sheet.includes("Vinoteca Sakura"));
+  assert.ok(sheet.includes("Sin datos para los filtros seleccionados."));
+  assert.ok(!entries.get("[Content_Types].xml").toString("utf8").includes("/xl/drawings/"));
 });
 
-test("buildExportFilename arma un nombre seguro y fechado", () => {
+test("parseLogoDataUri acepta PNG/JPEG y descarta otros formatos", () => {
+  const png = parseLogoDataUri(`data:image/png;base64,${TINY_PNG_BASE64}`);
+  assert.equal(png.extension, "png");
+  assert.equal(png.buffer.length > 0, true);
+  assert.equal(parseLogoDataUri("data:image/jpeg;base64,AAAA").extension, "jpeg");
+  assert.equal(parseLogoDataUri("data:image/svg+xml;base64,AAAA"), null);
+  assert.equal(parseLogoDataUri("data:image/png;base64,"), null);
+  assert.equal(parseLogoDataUri(null), null);
+});
+
+test("buildExportFilename arma un nombre seguro y fechado para Excel y CSV", () => {
   const now = new Date("2026-12-29T15:30:00.000Z");
-  assert.equal(buildExportFilename("messages", "xls", now), "reporte-messages-20261229-1530.xls");
+  assert.equal(
+    buildExportFilename("messages", "xlsx", now),
+    "reporte-messages-20261229-1530.xlsx"
+  );
+  assert.equal(
+    buildExportFilename("messages", "xls", now),
+    "reporte-messages-20261229-1530.xlsx"
+  );
   assert.equal(
     buildExportFilename("sync-status", "csv", now),
     "reporte-sync-status-20261229-1530.csv"
   );
-  assert.equal(buildExportFilename("a/b c", "otro", now), "reporte-a-b-c-20261229-1530.xls");
+  assert.equal(
+    buildExportFilename("a/b c", "otro", now),
+    "reporte-a-b-c-20261229-1530.xlsx"
+  );
 });
 
 test("computeSupplierMetrics calcula tasa de fallo y demora promedio", () => {

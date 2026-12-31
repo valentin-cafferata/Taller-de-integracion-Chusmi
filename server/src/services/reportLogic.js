@@ -2,8 +2,9 @@
  * Lógica pura del módulo de reportes y estadísticas (Fase 4).
  *
  * No toca la base ni el sistema de archivos: valida filtros, define columnas
- * y arma las exportaciones `.csv` / `.xls` (HTML compatible con Excel, con
- * logo embebido) a partir de filas ya mapeadas al contrato camelCase.
+ * y arma las exportaciones `.csv` y los metadatos del libro `.xlsx` (el ZIP
+ * OOXML se construye en `reportXlsx.js`) a partir de filas ya mapeadas al
+ * contrato camelCase.
  */
 
 export const REPORT_CATEGORIES = [
@@ -340,113 +341,10 @@ export function rowsToCsv(columns, rows = []) {
   return `\uFEFF${lines.join("\r\n")}\r\n`;
 }
 
-/** Escapa texto para incluirlo en HTML/XLS. */
-export function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-/**
- * Genera un `.xls` basado en tabla HTML (formato que Excel abre con estilos e
- * imágenes embebidas). Incluye logo institucional, título, filtros y resumen.
- */
-export function renderXlsHtml({
-  title,
-  subtitle = "",
-  columns = [],
-  rows = [],
-  logoDataUri = null,
-  generatedAt = new Date(),
-  filterSummary = "Sin filtros",
-  summary = [],
-}) {
-  const columnCount = Math.max(columns.length, 1);
-  const generatedText = formatDateTimeForExport(
-    generatedAt instanceof Date ? generatedAt.toISOString() : generatedAt
-  );
-
-  const logoCell = logoDataUri
-    ? `<img src="${escapeHtml(logoDataUri)}" width="210" height="55" alt="Vinoteca Sakura" />`
-    : `<span style="font-size:16pt;font-weight:bold;color:#7c3aed;">Vinoteca Sakura</span>`;
-
-  const summaryText = Array.isArray(summary)
-    ? summary
-        .filter((entry) => entry && entry.value !== undefined && entry.value !== null)
-        .map((entry) => `${entry.label}: ${formatExportValue(entry.value, null)}`)
-        .join(" · ")
-    : "";
-
-  const headerCells = columns
-    .map(
-      (column) =>
-        `<th style="background:#6d28d9;color:#ffffff;border:1px solid #5b21b6;padding:7px 9px;font-size:10pt;text-align:left;">${escapeHtml(
-          column.label
-        )}</th>`
-    )
-    .join("");
-
-  const bodyRows = rows
-    .map((row, index) => {
-      const background = index % 2 === 1 ? "#f8fafc" : "#ffffff";
-      const cells = columns
-        .map((column) => {
-          const value = formatExportValue(row?.[column.key], column.key);
-          return `<td style="background:${background};border:1px solid #cbd5e1;padding:6px 8px;font-size:10pt;vertical-align:top;mso-number-format:'\\@';">${escapeHtml(
-            value
-          )}</td>`;
-        })
-        .join("");
-      return `<tr>${cells}</tr>`;
-    })
-    .join("");
-
-  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-<head>
-<meta charset="utf-8" />
-<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-<style>
-  body { font-family: Calibri, Arial, sans-serif; }
-  table { border-collapse: collapse; }
-</style>
-</head>
-<body>
-<table>
-  <tr><td colspan="${columnCount}" style="border:none;padding:0 0 8px 0;">${logoCell}</td></tr>
-  <tr><td colspan="${columnCount}" style="border:none;padding:0 0 2px 0;font-size:16pt;font-weight:bold;color:#1e293b;">${escapeHtml(
-    title
-  )}</td></tr>
-  ${
-    subtitle
-      ? `<tr><td colspan="${columnCount}" style="border:none;padding:0 0 8px 0;font-size:10pt;color:#64748b;">${escapeHtml(
-          subtitle
-        )}</td></tr>`
-      : ""
-  }
-  <tr><td colspan="${columnCount}" style="border:none;padding:0 0 2px 0;font-size:9pt;color:#475569;">Generado: ${escapeHtml(
-    generatedText
-  )} · Filtros: ${escapeHtml(filterSummary)}</td></tr>
-  ${
-    summaryText
-      ? `<tr><td colspan="${columnCount}" style="border:none;padding:0 0 10px 0;font-size:9pt;color:#475569;">${escapeHtml(
-          summaryText
-        )}</td></tr>`
-      : `<tr><td colspan="${columnCount}" style="border:none;padding:0 0 10px 0;"></td></tr>`
-  }
-  <tr>${headerCells}</tr>
-  ${bodyRows || `<tr><td colspan="${columnCount}" style="border:1px solid #cbd5e1;padding:8px;color:#64748b;">Sin datos para los filtros seleccionados.</td></tr>`}
-</table>
-</body>
-</html>`;
-}
-
 /** Nombre de archivo seguro y único para la exportación. */
 export function buildExportFilename(reportKey, format, now = new Date()) {
   const safeKey = String(reportKey ?? "reporte").replace(/[^a-z0-9-]/gi, "-");
-  const safeFormat = format === "csv" ? "csv" : "xls";
+  const safeFormat = String(format ?? "").toLowerCase() === "csv" ? "csv" : "xlsx";
   const pad = (part) => String(part).padStart(2, "0");
   const stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(
     now.getUTCDate()

@@ -54,7 +54,7 @@ export const env = {
     maxDelayMs: Number(process.env.SYNC_QUEUE_MAX_DELAY_MS || 300000),
   },
   reports: {
-    // Logo institucional embebido en las exportaciones .xls.
+    // Logo institucional embebido en las exportaciones .xlsx.
     logoPath: process.env.REPORT_LOGO_PATH
       ? path.resolve(serverRoot, process.env.REPORT_LOGO_PATH)
       : path.join(serverRoot, "assets", "logo.png"),

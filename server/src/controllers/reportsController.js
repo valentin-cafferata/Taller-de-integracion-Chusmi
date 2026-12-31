@@ -12,13 +12,13 @@ import {
   getReportColumns,
   getReportDefinition,
   normalizeReportFilters,
-  renderXlsHtml,
   ReportError,
   REPORT_CATEGORIES,
   REPORT_DEFINITIONS,
   REPORT_KEYS,
   rowsToCsv,
 } from "../services/reportLogic.js";
+import { renderXlsxWorkbook } from "../services/reportXlsx.js";
 import { getReportData, loadLogoDataUri } from "../services/reportService.js";
 
 const ROW_MAPPERS = {
@@ -107,24 +107,26 @@ async function getReport(req, res) {
 }
 
 /**
- * GET /api/reports/:report/export?format=xls|csv
- * Exporta el reporte filtrado. `.xls` incluye logo institucional, estilos y
- * encabezado con filtros; `.csv` es texto plano UTF-8 con BOM.
+ * GET /api/reports/:report/export?format=xlsx|csv
+ * Exporta el reporte filtrado. `.xlsx` es un libro real de Excel con logo
+ * institucional embebido, estilos y encabezado con filtros; `.csv` es texto
+ * plano UTF-8 con BOM. Se acepta `xls` como alias de `xlsx` por compatibilidad.
  */
 async function exportReport(req, res) {
   try {
     const { reportKey, definition, filters } = resolveReportRequest(req);
     const rawFormat = req.query?.format;
-    const format = String(
-      Array.isArray(rawFormat) ? rawFormat[0] : (rawFormat ?? "xls")
+    const requestedFormat = String(
+      Array.isArray(rawFormat) ? rawFormat[0] : (rawFormat ?? "xlsx")
     )
       .trim()
       .toLowerCase();
+    const format = requestedFormat === "xls" ? "xlsx" : requestedFormat;
 
-    if (format !== "xls" && format !== "csv") {
+    if (format !== "xlsx" && format !== "csv") {
       return res.status(400).json({
         ok: false,
-        error: "El parámetro 'format' debe ser 'xls' o 'csv'.",
+        error: "El parámetro 'format' debe ser 'xlsx' o 'csv'.",
       });
     }
 
@@ -139,7 +141,7 @@ async function exportReport(req, res) {
     }
 
     const logoDataUri = await loadLogoDataUri();
-    const html = renderXlsHtml({
+    const workbook = renderXlsxWorkbook({
       title: definition.title,
       subtitle: definition.description,
       columns: payload.columns,
@@ -150,9 +152,12 @@ async function exportReport(req, res) {
       summary: payload.summary,
     });
 
-    res.setHeader("Content-Type", "application/vnd.ms-excel; charset=utf-8");
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-    return res.send(html);
+    return res.send(workbook);
   } catch (error) {
     return respondReportError(res, error);
   }

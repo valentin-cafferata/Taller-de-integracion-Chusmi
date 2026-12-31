@@ -395,10 +395,10 @@ function ReportsView() {
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <a
-            href={getReportExportUrl(activeKey, 'xls', exportFilters)}
+            href={getReportExportUrl(activeKey, 'xlsx', exportFilters)}
             className="inline-flex items-center rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-emerald-700"
           >
-            Exportar .xls
+            Exportar .xlsx
           </a>
           <a
             href={getReportExportUrl(activeKey, 'csv', exportFilters)}

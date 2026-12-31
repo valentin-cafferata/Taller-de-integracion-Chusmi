@@ -1,0 +1,12 @@
+{
+  "name": "taller-escuchador-chusmi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vinoteca Sakura - Taller Escuchador Chusmi (backend + frontend)",
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "setup": "npm ci --prefix server && npm ci --prefix client",
+    "test": "npm --prefix server test",
+    "build": "npm --prefix client run build"
+  }
+}
