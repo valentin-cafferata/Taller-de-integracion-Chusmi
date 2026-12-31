@@ -10,11 +10,139 @@ import { isValidEan13, normalizeEan13Code } from '../../lib/ean13.js'
 import { useNotifications } from '../../lib/notificationsContext.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 
-function sortProducts(items) {
-  return [...items].sort((a, b) =>
-    String(a.name ?? '').localeCompare(String(b.name ?? ''), 'es', {
-      sensitivity: 'base',
-    }),
+const DEFAULT_SORT = { key: 'name', direction: 'asc' }
+const SORTABLE_COLUMNS = {
+  name: 'Producto',
+  price: 'Precio',
+  stock: 'Stock actual',
+  status: 'Estado',
+}
+const productNameCollator = new Intl.Collator('es', { sensitivity: 'base' })
+
+function compareProductNames(a, b) {
+  return (
+    productNameCollator.compare(String(a.name ?? ''), String(b.name ?? '')) ||
+    String(a.id ?? '').localeCompare(String(b.id ?? ''))
+  )
+}
+
+function stockStatusRank(product) {
+  const stock = Number(product.currentStock) || 0
+  const min = Number(product.minStock) || 0
+  if (stock <= 0) return 2
+  if (stock <= min) return 1
+  return 0
+}
+
+function sortProducts(items, sort = DEFAULT_SORT) {
+  const factor = sort.direction === 'desc' ? -1 : 1
+  return [...items].sort((a, b) => {
+    let result = 0
+    if (sort.key === 'name') {
+      result = productNameCollator.compare(
+        String(a.name ?? ''),
+        String(b.name ?? ''),
+      )
+    } else if (sort.key === 'price') {
+      result = (Number(a.salePrice) || 0) - (Number(b.salePrice) || 0)
+    } else if (sort.key === 'stock') {
+      result = (Number(a.currentStock) || 0) - (Number(b.currentStock) || 0)
+    } else if (sort.key === 'status') {
+      result = stockStatusRank(a) - stockStatusRank(b)
+    }
+    if (result !== 0) return result * factor
+    return compareProductNames(a, b)
+  })
+}
+
+function sortDirectionLabel(key, direction) {
+  if (key === 'name') return direction === 'asc' ? 'A a Z' : 'Z a A'
+  if (key === 'status') {
+    return direction === 'asc' ? 'disponible primero' : 'sin stock primero'
+  }
+  return direction === 'asc' ? 'menor a mayor' : 'mayor a menor'
+}
+
+function SortableTh({ sortKey, label, align = 'left', sort, onToggle }) {
+  const active = sort.key === sortKey
+  const direction = active ? sort.direction : null
+  const nextDirection = active && sort.direction === 'asc' ? 'desc' : 'asc'
+  const nextLabel = sortDirectionLabel(sortKey, nextDirection)
+  const ariaSort = active
+    ? sort.direction === 'asc'
+      ? 'ascending'
+      : 'descending'
+    : 'none'
+
+  return (
+    <th
+      scope="col"
+      aria-sort={ariaSort}
+      className={`px-3 py-2 ${align === 'right' ? 'text-right' : 'text-left'}`}
+    >
+      <button
+        type="button"
+        onClick={() => onToggle(sortKey)}
+        title={`Ordenar por ${label.toLowerCase()}: ${nextLabel}`}
+        aria-label={`Ordenar por ${label.toLowerCase()}: ${nextLabel}`}
+        className={`inline-flex cursor-pointer items-center gap-1 rounded-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+          active ? 'text-violet-700' : 'hover:text-slate-700'
+        }`}
+      >
+        <span>{label}</span>
+        <SortIcon direction={direction} />
+      </button>
+    </th>
+  )
+}
+
+function SortIcon({ direction }) {
+  if (direction === 'asc') {
+    return (
+      <svg
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        className="h-3.5 w-3.5 shrink-0"
+      >
+        <path d="m5 12.5 5-5 5 5" />
+      </svg>
+    )
+  }
+  if (direction === 'desc') {
+    return (
+      <svg
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        className="h-3.5 w-3.5 shrink-0"
+      >
+        <path d="m5 7.5 5 5 5-5" />
+      </svg>
+    )
+  }
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-3.5 w-3.5 shrink-0"
+    >
+      <path d="m6 7.5 4-4 4 4" />
+      <path d="m6 12.5 4 4 4-4" />
+    </svg>
   )
 }
 
@@ -73,6 +201,7 @@ function StockView() {
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
+  const [sort, setSort] = useState(DEFAULT_SORT)
   const { notify } = useNotifications()
   const [editTarget, setEditTarget] = useState(null)
   const [createOpen, setCreateOpen] = useState(false)
@@ -217,6 +346,19 @@ function StockView() {
       return nameMatches || eanMatches
     })
   }, [products, query])
+
+  const sortedProducts = useMemo(
+    () => sortProducts(filtered, sort),
+    [filtered, sort],
+  )
+
+  function toggleSort(key) {
+    setSort((prev) =>
+      prev.key === key
+        ? { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
+        : { key, direction: 'asc' },
+    )
+  }
 
   const summary = useMemo(() => {
     let lowStock = 0
@@ -377,17 +519,39 @@ function StockView() {
               <table className="min-w-full divide-y divide-slate-200 text-sm">
                 <thead>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
-                    <th className="px-3 py-2">Producto</th>
-                    <th className="px-3 py-2 text-right">Precio</th>
-                    <th className="px-3 py-2 text-right">Stock actual</th>
+                    <SortableTh
+                      sortKey="name"
+                      label={SORTABLE_COLUMNS.name}
+                      sort={sort}
+                      onToggle={toggleSort}
+                    />
+                    <SortableTh
+                      sortKey="price"
+                      label={SORTABLE_COLUMNS.price}
+                      align="right"
+                      sort={sort}
+                      onToggle={toggleSort}
+                    />
+                    <SortableTh
+                      sortKey="stock"
+                      label={SORTABLE_COLUMNS.stock}
+                      align="right"
+                      sort={sort}
+                      onToggle={toggleSort}
+                    />
                     <th className="px-3 py-2 text-right">Stock mínimo</th>
-                    <th className="px-3 py-2">Estado</th>
+                    <SortableTh
+                      sortKey="status"
+                      label={SORTABLE_COLUMNS.status}
+                      sort={sort}
+                      onToggle={toggleSort}
+                    />
                     <th className="px-3 py-2">Sincronizado</th>
                     <th className="px-3 py-2 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((product) => {
+                  {sortedProducts.map((product) => {
                     const badge = stockBadge(product)
                     return (
                       <tr
