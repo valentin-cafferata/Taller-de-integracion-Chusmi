@@ -6,8 +6,7 @@ import UserAvatar from '../UserAvatar.jsx'
 const VIEW_OPTIONS = [
   { id: 'whatsapp', label: 'WhatsApp / Escuchador' },
   { id: 'whitelist', label: 'Whitelist' },
-  { id: 'conciliacion', label: 'Conciliación' },
-  { id: 'pedidos', label: 'Pedidos en Tránsito' },
+  { id: 'pedidos', label: 'Pedidos' },
   { id: 'historial', label: 'Historial' },
   { id: 'caja', label: 'Caja POS' },
   { id: 'stock', label: 'Stock' },
@@ -33,7 +32,9 @@ export default function ProfileSettings() {
     user?.preferences?.cashierName ?? '',
   )
   const [defaultView, setDefaultView] = useState(
-    user?.preferences?.defaultView ?? 'whatsapp',
+    user?.preferences?.defaultView === 'conciliacion'
+      ? 'pedidos'
+      : user?.preferences?.defaultView ?? 'whatsapp',
   )
   const [saving, setSaving] = useState(false)
   const { notify } = useNotifications()

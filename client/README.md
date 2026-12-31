@@ -59,8 +59,7 @@ Todas las vistas están conectadas a la API real:
 
 - **WhatsApp** (`/whatsapp`): consume `/api/whatsapp/*` (estado, QR y switch).
 - **Whitelist** (`/whitelist`): carga con `GET /api/contacts`, guarda el toggle con `PATCH /api/contacts/:id/whitelist` (optimista + rollback), el ABM usa `POST /api/contacts`, `PUT /api/contacts/:id` y `DELETE /api/contacts/:id`, y "Actualizar" corre `POST /api/contacts/sync`.
-- **Conciliación** (`/conciliacion`): lista `REVISION_MANUAL`, edita ítems/notas y aprueba o descarta.
-- **Pedidos en Tránsito** (`/pedidos`): recibe compras `PENDIENTE_RECEPCION`.
+- **Pedidos** (`/pedidos`): una sola entrada en Sidebar/MobileNav con dos sub-pestañas: **Conciliación** (`?tab=conciliacion`, `/conciliacion` redirige ahí), que lista `REVISION_MANUAL`, edita ítems/notas y aprueba o descarta; y **En tránsito** (`?tab=transito`), que recibe compras `PENDIENTE_RECEPCION`.
 - **Historial** (`/historial`): todos los pedidos con filtros, ajuste de ítems y cancelación con impacto de stock.
 - **Caja POS** (`/caja`): turnos con apertura/cierre y arqueo, venta por EAN-13/búsqueda/catálogo, carrito con bonificaciones, medios de pago (incluido `COMBINADO`), comprobante imprimible, reimpresión y anulación.
 

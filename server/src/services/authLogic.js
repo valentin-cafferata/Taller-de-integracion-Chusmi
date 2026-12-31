@@ -18,7 +18,6 @@ const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const DEFAULT_VIEWS = [
   "whatsapp",
   "whitelist",
-  "conciliacion",
   "pedidos",
   "historial",
   "caja",
@@ -27,6 +26,9 @@ const DEFAULT_VIEWS = [
   "ayuda",
   "configuracion",
 ];
+const LEGACY_DEFAULT_VIEWS = {
+  conciliacion: "pedidos",
+};
 
 function scryptAsync(password, salt, keyLength, options) {
   return new Promise((resolve, reject) => {
@@ -209,7 +211,8 @@ export function normalizePreferences(raw, base = {}) {
 
   if (Object.prototype.hasOwnProperty.call(source, "defaultView")) {
     const defaultView = String(source.defaultView ?? "").trim();
-    if (DEFAULT_VIEWS.includes(defaultView)) next.defaultView = defaultView;
+    const normalizedView = LEGACY_DEFAULT_VIEWS[defaultView] ?? defaultView;
+    if (DEFAULT_VIEWS.includes(normalizedView)) next.defaultView = normalizedView;
     else delete next.defaultView;
   }
 

@@ -4,8 +4,7 @@ import NotificationBell from './NotificationBell.jsx'
 const NAV_ITEMS = [
   { id: 'whatsapp', label: 'WhatsApp / Escuchador', Icon: ChatIcon },
   { id: 'whitelist', label: 'Whitelist', Icon: UsersIcon },
-  { id: 'conciliacion', label: 'Conciliación', Icon: ScaleIcon },
-  { id: 'pedidos', label: 'Pedidos en Tránsito', Icon: TruckIcon },
+  { id: 'pedidos', label: 'Pedidos', Icon: TruckIcon },
   { id: 'historial', label: 'Historial', Icon: HistoryIcon },
   { id: 'caja', label: 'Caja POS', Icon: CardIcon },
   { id: 'stock', label: 'Stock', Icon: BoxIcon },
@@ -211,24 +210,6 @@ function UsersIcon(props) {
       />
       <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
       <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-    </svg>
-  )
-}
-
-function ScaleIcon(props) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      <path d="M12 3v18M7 21h10M5 7h14" />
-      <path d="M5 7 2.5 13a3 3 0 0 0 5 0L5 7Z" />
-      <path d="M19 7l-2.5 6a3 3 0 0 0 5 0L19 7Z" />
     </svg>
   )
 }

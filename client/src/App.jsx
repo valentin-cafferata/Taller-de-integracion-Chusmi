@@ -1,13 +1,12 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import Sidebar, { MobileNav } from './components/Sidebar.jsx'
-import ConciliationView from './components/views/ConciliationView.jsx'
 import HistoryView from './components/views/HistoryView.jsx'
 import CashRegisterView from './components/views/CashRegisterView.jsx'
 import HelpView from './components/views/HelpView.jsx'
+import OrdersView from './components/views/OrdersView.jsx'
 import ReportsView from './components/views/ReportsView.jsx'
 import SettingsView from './components/views/SettingsView.jsx'
 import StockView from './components/views/StockView.jsx'
-import TransitOrdersView from './components/views/TransitOrdersView.jsx'
 import WhatsAppView from './components/views/WhatsAppView.jsx'
 import WhitelistView from './components/views/WhitelistView.jsx'
 import SystemAlerts from './components/SystemAlerts.jsx'
@@ -26,15 +25,11 @@ const VIEWS = {
     title: 'Whitelist',
     subtitle: 'Contactos autorizados para enviar pedidos por WhatsApp.',
   },
-  conciliacion: {
-    path: '/conciliacion/',
-    title: 'Bandeja de Conciliación',
-    subtitle: 'Revisá los pedidos que el parser no pudo interpretar con certeza.',
-  },
   pedidos: {
     path: '/pedidos/',
-    title: 'Pedidos en Tránsito',
-    subtitle: 'Seguimiento de la mercadería pendiente de recepción.',
+    title: 'Pedidos',
+    subtitle:
+      'Revisá los pedidos que necesitan conciliación y seguí la mercadería pendiente de recepción.',
   },
   historial: {
     path: '/historial/',
@@ -86,7 +81,10 @@ function viewFromPath(pathname) {
 }
 
 function homePathFor(user) {
-  const preferred = user?.preferences?.defaultView
+  const preferred =
+    user?.preferences?.defaultView === 'conciliacion'
+      ? 'pedidos'
+      : user?.preferences?.defaultView
   return VIEWS[preferred]?.path ?? VIEWS[DEFAULT_VIEW].path
 }
 
@@ -170,12 +168,17 @@ function App() {
               element={<WhitelistView />}
             />
             <Route
-              path="/conciliacion"
-              element={<ConciliationView />}
+              path="/pedidos"
+              element={<OrdersView />}
             />
             <Route
-              path="/pedidos"
-              element={<TransitOrdersView />}
+              path="/conciliacion"
+              element={
+                <Navigate
+                  to="/pedidos?tab=conciliacion"
+                  replace
+                />
+              }
             />
             <Route
               path="/historial"

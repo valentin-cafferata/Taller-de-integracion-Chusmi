@@ -41,8 +41,8 @@ const ORDER_STATUS_LABELS = {
 }
 
 const ORDER_ROUTES = {
-  REVISION_MANUAL: { path: '/conciliacion/', label: 'Ir a Conciliación' },
-  PENDIENTE_RECEPCION: { path: '/pedidos/', label: 'Ir a Pedidos en Tránsito' },
+  REVISION_MANUAL: { path: '/pedidos/?tab=conciliacion', label: 'Ir a Conciliación' },
+  PENDIENTE_RECEPCION: { path: '/pedidos/?tab=transito', label: 'Ir a Pedidos en Tránsito' },
   CONFIRMADO: { path: '/historial/', label: 'Ir al Historial' },
   RECIBIDO: { path: '/historial/', label: 'Ir al Historial' },
   CANCELADO: { path: '/historial/', label: 'Ir al Historial' },

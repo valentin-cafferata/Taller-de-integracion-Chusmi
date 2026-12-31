@@ -74,6 +74,10 @@ test("normaliza preferencias conocidas y descarta inválidas", () => {
   assert.deepEqual(normalizePreferences({ cashierName: "   " }, base), {
     defaultView: "caja",
   });
+  assert.deepEqual(normalizePreferences({ defaultView: "conciliacion" }, base), {
+    cashierName: "Lucas",
+    defaultView: "pedidos",
+  });
 });
 
 test("configuración y URL de Google OAuth", () => {
